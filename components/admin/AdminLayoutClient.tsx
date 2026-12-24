@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import AdminLogin from "./AdminLogin";
+import { isTokenExpired, clearAdminSession } from "@/lib/api";
 
 export default function AdminLayoutClient({ children }: { children: React.ReactNode }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -12,9 +13,35 @@ export default function AdminLayoutClient({ children }: { children: React.ReactN
 
   useEffect(() => {
     const authStatus = localStorage.getItem("jerseyspot-admin-auth") === "true";
+    const adminToken = localStorage.getItem("jerseyspot-admin-token");
     const collapsedStatus = localStorage.getItem("jerseyspot-admin-sidebar-collapsed") === "true";
-    setIsAuthenticated(authStatus);
+
+    if (authStatus && (!adminToken || isTokenExpired(adminToken))) {
+      clearAdminSession();
+      setIsAuthenticated(false);
+    } else {
+      setIsAuthenticated(authStatus);
+    }
     setIsSidebarCollapsed(collapsedStatus);
+
+    const handleAdminAuthExpired = () => {
+      setIsAuthenticated(false);
+    };
+
+    const handleWindowFocus = () => {
+      const isAuth = localStorage.getItem("jerseyspot-admin-auth") === "true";
+      const token = localStorage.getItem("jerseyspot-admin-token");
+      if (isAuth && (!token || isTokenExpired(token))) {
+        clearAdminSession();
+      }
+    };
+
+    window.addEventListener("jerseyspot-admin-auth-expired", handleAdminAuthExpired);
+    window.addEventListener("focus", handleWindowFocus);
+    return () => {
+      window.removeEventListener("jerseyspot-admin-auth-expired", handleAdminAuthExpired);
+      window.removeEventListener("focus", handleWindowFocus);
+    };
   }, []);
 
   const toggleSidebarCollapse = () => {

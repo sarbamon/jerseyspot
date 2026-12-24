@@ -8,7 +8,7 @@ import {
   ReactNode,
 } from "react";
 
-import { getUserProfile } from "@/lib/api";
+import { getUserProfile, isTokenExpired, clearUserSession } from "@/lib/api";
 
 export type StoreProduct = {
   _id: string;
@@ -93,14 +93,16 @@ export function StoreProvider({
     const token = localStorage.getItem("jerseyspot-token");
 
     if (auth === "true") {
-      setIsAuthenticated(true);
-      if (savedUser) {
-        try {
-          setUser(JSON.parse(savedUser));
-        } catch (e) {}
-      }
+      if (!token || isTokenExpired(token)) {
+        clearUserSession();
+      } else {
+        setIsAuthenticated(true);
+        if (savedUser) {
+          try {
+            setUser(JSON.parse(savedUser));
+          } catch (e) {}
+        }
 
-      if (token) {
         getUserProfile()
           .then((res) => {
             if (res.success && res.user) {
@@ -113,6 +115,28 @@ export function StoreProvider({
     }
     
     setIsInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      setIsAuthenticated(false);
+      setUser(null);
+    };
+
+    const handleWindowFocus = () => {
+      const auth = localStorage.getItem("jerseyspot-auth");
+      const token = localStorage.getItem("jerseyspot-token");
+      if (auth === "true" && (!token || isTokenExpired(token))) {
+        clearUserSession();
+      }
+    };
+
+    window.addEventListener("jerseyspot-auth-expired", handleAuthExpired);
+    window.addEventListener("focus", handleWindowFocus);
+    return () => {
+      window.removeEventListener("jerseyspot-auth-expired", handleAuthExpired);
+      window.removeEventListener("focus", handleWindowFocus);
+    };
   }, []);
 
   useEffect(() => {
@@ -139,10 +163,18 @@ export function StoreProvider({
     }
   }, [wishlist, isInitialized, isAuthenticated]);
 
+  const getMaxStock = (product: StoreProduct, size: string): number => {
+    const sizeEntry = product.sizes?.find((s) => s.size === size);
+    return sizeEntry ? sizeEntry.stock : 0;
+  };
+
   const addToCart = (
     product: StoreProduct,
     size: string
   ) => {
+    const maxStock = getMaxStock(product, size);
+    if (maxStock <= 0) return;
+
     setCart((currentCart) => {
       const existing = currentCart.find(
         (item) =>
@@ -151,12 +183,13 @@ export function StoreProvider({
       );
 
       if (existing) {
+        if (existing.quantity >= maxStock) return currentCart;
         return currentCart.map((item) =>
           item._id === product._id &&
           item.size === size
             ? {
                 ...item,
-                quantity: item.quantity + 1,
+                quantity: Math.min(item.quantity + 1, maxStock),
               }
             : item
         );
@@ -196,14 +229,17 @@ export function StoreProvider({
     }
 
     setCart((currentCart) =>
-      currentCart.map((item) =>
-        item._id === id && item.size === size
-          ? {
-              ...item,
-              quantity,
-            }
-          : item
-      )
+      currentCart.map((item) => {
+        if (item._id === id && item.size === size) {
+          const maxStock = getMaxStock(item, size);
+          const cappedQty = maxStock > 0 ? Math.min(quantity, maxStock) : item.quantity;
+          return {
+            ...item,
+            quantity: cappedQty,
+          };
+        }
+        return item;
+      })
     );
   };
 
