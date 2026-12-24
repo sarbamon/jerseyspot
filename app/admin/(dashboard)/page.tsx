@@ -13,6 +13,9 @@ export default function AdminDashboardPage() {
     { name: "Customers", value: "0", icon: Users, trend: "" },
   ]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
+  const [monthlyRevenue, setMonthlyRevenue] = useState<
+    { key: string; label: string; revenue: number; orders: number }[]
+  >([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -35,8 +38,23 @@ export default function AdminDashboardPage() {
            const paidOrders = ordersData.orders.filter((o: any) => o.isPaid);
            fetchedOrders = paidOrders;
            
+           const monthMap = new Map<string, { key: string; label: string; revenue: number; orders: number }>();
+
            paidOrders.forEach((o: any) => {
-             totalRevenue += o.totalPrice;
+             const price = Number(o.totalPrice) || 0;
+             totalRevenue += price;
+
+             const date = new Date(o.paidAt || o.createdAt);
+             if (!isNaN(date.getTime())) {
+               const year = date.getFullYear();
+               const month = date.getMonth();
+               const key = `${year}-${String(month + 1).padStart(2, "0")}`;
+               const label = date.toLocaleString("en-IN", { month: "long", year: "numeric" });
+               const existing = monthMap.get(key) || { key, label, revenue: 0, orders: 0 };
+               existing.revenue += price;
+               existing.orders += 1;
+               monthMap.set(key, existing);
+             }
              
              const isDelivered = o.deliveryStatus === "Delivered" || o.isDelivered;
              const isCancelled = o.deliveryStatus === "Cancelled" || o.isCancelled;
@@ -45,20 +63,31 @@ export default function AdminDashboardPage() {
                activeOrdersCount += 1;
              }
            });
-        }
-        
-        let customersCount = 0;
-        if (usersData && usersData.users) {
-          // Exclude admin if possible, but for now just length
-          customersCount = usersData.users.length;
-        }
 
-        setStats([
-          { name: "Total Revenue", value: `₹${totalRevenue.toLocaleString("en-IN")}`, icon: IndianRupee, trend: "" },
-          { name: "Active Orders", value: activeOrdersCount.toString(), icon: ShoppingCart, trend: "" },
-          { name: "Total Products", value: productsCount.toString(), icon: Package, trend: "" },
-          { name: "Customers", value: customersCount.toString(), icon: Users, trend: "" },
-        ]);
+           const sortedMonths = Array.from(monthMap.values()).sort((a, b) =>
+             b.key.localeCompare(a.key)
+           );
+           setMonthlyRevenue(sortedMonths);
+
+           const now = new Date();
+           const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+           const currentMonthTotal = monthMap.get(currentMonthKey)?.revenue || 0;
+           const currentMonthTrend = `This month: ₹${currentMonthTotal.toLocaleString("en-IN")}`;
+
+           setStats([
+             { name: "Total Revenue", value: `₹${totalRevenue.toLocaleString("en-IN")}`, icon: IndianRupee, trend: currentMonthTrend },
+             { name: "Active Orders", value: activeOrdersCount.toString(), icon: ShoppingCart, trend: "" },
+             { name: "Total Products", value: productsCount.toString(), icon: Package, trend: "" },
+             { name: "Customers", value: (usersData?.users?.length || 0).toString(), icon: Users, trend: "" },
+           ]);
+        } else {
+           setStats([
+             { name: "Total Revenue", value: "₹0", icon: IndianRupee, trend: "This month: ₹0" },
+             { name: "Active Orders", value: "0", icon: ShoppingCart, trend: "" },
+             { name: "Total Products", value: productsCount.toString(), icon: Package, trend: "" },
+             { name: "Customers", value: (usersData?.users?.length || 0).toString(), icon: Users, trend: "" },
+           ]);
+        }
         
         if (fetchedOrders.length > 0) {
            setRecentOrders(fetchedOrders.slice(0, 5));
@@ -100,9 +129,64 @@ export default function AdminDashboardPage() {
                   <div className="mt-4 flex items-baseline gap-4">
                     <p className="text-3xl font-bold text-black">{stat.value}</p>
                   </div>
+                  {stat.trend && (
+                    <p className="mt-2 text-xs font-medium text-gray-500">{stat.trend}</p>
+                  )}
                 </div>
               );
             })}
+          </div>
+
+          {/* MONTHLY REVENUE BREAKDOWN */}
+          <div className="mb-10 rounded-lg border border-gray-200 bg-white shadow-sm">
+            <div className="border-b border-gray-200 px-6 py-4">
+              <h2 className="font-serif text-lg font-bold text-black">Monthly Revenue</h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm text-gray-600">
+                <thead className="bg-gray-50 text-xs font-bold uppercase tracking-wider text-gray-500">
+                  <tr>
+                    <th className="px-6 py-4">Month</th>
+                    <th className="px-6 py-4">Paid Orders</th>
+                    <th className="px-6 py-4 w-1/3">Share</th>
+                    <th className="px-6 py-4 text-right">Revenue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {monthlyRevenue.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-6 py-8 text-center text-gray-500">
+                        No revenue data yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    (() => {
+                      const maxMonthRevenue = Math.max(...monthlyRevenue.map((m) => m.revenue), 1);
+                      return monthlyRevenue.map((m) => {
+                        const pct = Math.round((m.revenue / maxMonthRevenue) * 100);
+                        return (
+                          <tr key={m.key} className="transition-colors hover:bg-gray-50">
+                            <td className="px-6 py-4 font-bold text-black">{m.label}</td>
+                            <td className="px-6 py-4">{m.orders}</td>
+                            <td className="px-6 py-4">
+                              <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-black"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </td>
+                            <td className="px-6 py-4 text-right font-bold text-black">
+                              ₹{m.revenue.toLocaleString("en-IN")}
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           {/* RECENT ORDERS TABLE */}
