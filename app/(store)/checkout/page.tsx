@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import Script from "next/script";
-import { getRazorpayKey, placeOrder, verifyPayment, validateCoupon, getSiteConfig, checkPincode, getAds, updateUserProfile } from "@/lib/api";
+import { getRazorpayKey, placeOrder, verifyPayment, verifyOrderStatus, validateCoupon, getSiteConfig, checkPincode, getAds, updateUserProfile } from "@/lib/api";
 
 export default function CheckoutPage() {
   const { cart, isInitialized, isAuthenticated, showLoginModal, clearCart, user, updateUser, updateQuantity, removeFromCart } = useStore();
@@ -166,17 +166,41 @@ export default function CheckoutPage() {
   const shippingCost = subtotal > 0 ? Math.min(deliveryCharge * totalItemsCount, 700) : 0;
   
   let discountAmount = 0;
+  let isFreeShipping = false;
+
   if (appliedCoupon) {
-    if (appliedCoupon.discountType === "percentage") {
-      discountAmount = (subtotal * appliedCoupon.discountValue) / 100;
-    } else if (appliedCoupon.discountType === "fixed") {
-      discountAmount = appliedCoupon.discountValue;
+    if (appliedCoupon.minOrderAmount && subtotal < appliedCoupon.minOrderAmount) {
+      discountAmount = 0;
+    } else {
+      if (appliedCoupon.discountType === "free_shipping") {
+        isFreeShipping = true;
+        discountAmount = shippingCost;
+      } else if (appliedCoupon.applyToShipping) {
+        // Coupon applies to entire order (subtotal + shipping/delivery charge)
+        const baseTotal = subtotal + shippingCost;
+        if (appliedCoupon.discountType === "percentage") {
+          discountAmount = Math.round((baseTotal * appliedCoupon.discountValue) / 100);
+        } else if (appliedCoupon.discountType === "fixed") {
+          discountAmount = appliedCoupon.discountValue;
+        }
+        if (discountAmount > baseTotal) discountAmount = baseTotal;
+      } else {
+        // Standard coupon (items only)
+        if (appliedCoupon.discountType === "percentage") {
+          discountAmount = Math.round((subtotal * appliedCoupon.discountValue) / 100);
+        } else if (appliedCoupon.discountType === "fixed") {
+          discountAmount = appliedCoupon.discountValue;
+        }
+        if (discountAmount > subtotal) discountAmount = subtotal;
+      }
+
+      if (appliedCoupon.maxDiscountCap && discountAmount > appliedCoupon.maxDiscountCap) {
+        discountAmount = appliedCoupon.maxDiscountCap;
+      }
     }
-    // Prevent negative total
-    if (discountAmount > subtotal) discountAmount = subtotal;
   }
   
-  const total = subtotal - discountAmount + shippingCost;
+  const total = Math.max(0, subtotal + shippingCost - discountAmount);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -189,8 +213,13 @@ export default function CheckoutPage() {
     setCouponError("");
     setCouponSuccess("");
     try {
-      const data = await validateCoupon(couponCode);
+      const data = await validateCoupon(couponCode, subtotal);
       if (data.success) {
+        if (data.coupon.minOrderAmount && subtotal < data.coupon.minOrderAmount) {
+          setCouponError(`Minimum order amount of ₹${data.coupon.minOrderAmount} required for coupon ${data.coupon.code}`);
+          setAppliedCoupon(null);
+          return;
+        }
         setAppliedCoupon(data.coupon);
         setCouponSuccess(`${data.coupon.code} applied!`);
       } else {
@@ -306,6 +335,22 @@ export default function CheckoutPage() {
         },
         theme: {
           color: "#000000",
+        },
+        modal: {
+          ondismiss: async function () {
+            // User closed / cut the window or popup: check if payment was completed in background
+            try {
+              const checkData = await verifyOrderStatus(order._id);
+              if (checkData.success && checkData.isPaid) {
+                setSuccess(true);
+                clearCart();
+                return;
+              }
+            } catch (err) {
+              console.warn("Verify order on dismiss note:", err);
+            }
+            setLoading(false);
+          },
         },
       };
 
@@ -461,16 +506,16 @@ export default function CheckoutPage() {
   return (
     <>
     <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
-    <main className="min-h-screen bg-white px-3.5 py-6 text-black sm:px-8 sm:py-12 lg:px-12 overflow-x-hidden">
-      <div className="mx-auto max-w-6xl">
-        <h1 className="mb-6 sm:mb-10 font-serif text-2xl sm:text-3xl font-bold uppercase tracking-wider">
+    <main className="min-h-screen bg-white text-black px-3 sm:px-8 py-6 sm:py-12 lg:px-12 w-full max-w-full box-border overflow-x-hidden">
+      <div className="mx-auto w-full max-w-6xl min-w-0">
+        <h1 className="mb-6 sm:mb-10 font-serif text-2xl sm:text-3xl font-bold uppercase tracking-wider text-black">
           Checkout
         </h1>
 
-        <div className="grid gap-8 lg:grid-cols-[1fr_420px] lg:gap-12">
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-12 w-full min-w-0 max-w-full">
           {/* SHIPPING FORM */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-8 shadow-sm w-full min-w-0 overflow-hidden">
-            <h2 className="mb-6 font-serif text-xl sm:text-2xl font-bold border-b pb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-2xl border border-gray-200 bg-white p-3.5 sm:p-8 shadow-sm w-full min-w-0 max-w-full overflow-hidden box-border">
+            <h2 className="mb-6 font-serif text-xl sm:text-2xl font-bold border-b pb-3 flex flex-wrap items-center justify-between gap-2 text-black">
               <span>Shipping Information</span>
               {savedAddresses.length > 0 && selectedAddressIndex !== "new" && (
                 <button
@@ -552,7 +597,7 @@ export default function CheckoutPage() {
                           </div>
                         </div>
 
-                        <div className="shrink-0 self-start sm:self-auto flex items-center gap-2">
+                        <div className="self-start sm:self-auto flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={(e) => {
@@ -698,13 +743,13 @@ export default function CheckoutPage() {
           </div>
 
           {/* ORDER SUMMARY */}
-          <div>
-            <div className="sticky top-24 rounded-2xl border border-gray-200 bg-gray-50/80 p-4 sm:p-6 shadow-sm backdrop-blur-sm w-full min-w-0 overflow-hidden">
-              <h2 className="mb-4 sm:mb-6 font-serif text-lg sm:text-xl font-bold border-b border-gray-200 pb-3">Order Summary</h2>
+          <div className="w-full min-w-0 max-w-full">
+            <div className="sticky top-24 rounded-2xl border border-gray-200 bg-gray-50/80 p-3.5 sm:p-6 shadow-sm backdrop-blur-sm w-full min-w-0 max-w-full overflow-hidden box-border text-black">
+              <h2 className="mb-4 sm:mb-6 font-serif text-lg sm:text-xl font-bold border-b border-gray-200 pb-3 text-black">Order Summary</h2>
               
-              <div className="space-y-3 max-h-[42vh] overflow-y-auto pr-1">
+              <div className="space-y-3 max-h-[42vh] overflow-y-auto overflow-x-hidden pr-1">
                 {cart.map((item) => (
-                  <div key={`${item._id}-${item.size}`} className="flex gap-2.5 items-center border border-gray-200/80 bg-white p-2.5 sm:p-3 rounded-xl shadow-xs transition hover:border-gray-300 min-w-0 overflow-hidden">
+                  <div key={`${item._id}-${item.size}`} className="flex gap-2.5 items-center border border-gray-200/80 bg-white p-2.5 sm:p-3 rounded-xl shadow-xs transition hover:border-gray-300 w-full min-w-0 overflow-hidden box-border text-black">
                     <div className="relative h-14 w-12 sm:h-16 sm:w-14 shrink-0 overflow-hidden rounded-lg bg-gray-50 border border-gray-100">
                       <Image src={item.image} alt={item.name} fill sizes="60px" className="object-cover" />
                     </div>
@@ -757,7 +802,7 @@ export default function CheckoutPage() {
                     onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                     disabled={!!appliedCoupon}
                     placeholder="Enter code"
-                    className="flex-1 min-w-0 rounded-xl border border-gray-300 px-3 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm focus:border-black focus:outline-none disabled:bg-gray-100 disabled:text-gray-500"
+                    className="w-full min-w-0 flex-1 rounded-xl border border-gray-300 px-3 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-black focus:border-black focus:outline-none disabled:bg-gray-100 disabled:text-gray-500"
                   />
                   {appliedCoupon ? (
                     <button
@@ -780,26 +825,43 @@ export default function CheckoutPage() {
                 </div>
                 {couponError && <p className="mt-2 text-xs font-bold text-red-500">{couponError}</p>}
                 {couponSuccess && <p className="mt-2 text-xs font-bold text-green-600">{couponSuccess}</p>}
+                {appliedCoupon && appliedCoupon.minOrderAmount > 0 && subtotal < appliedCoupon.minOrderAmount && (
+                  <p className="mt-2 text-xs font-semibold text-amber-600">
+                    * Subtotal must be at least ₹{appliedCoupon.minOrderAmount} for this coupon.
+                  </p>
+                )}
               </div>
 
-              <div className="mt-6 space-y-3 border-t border-gray-200 pt-6 text-sm">
-                <div className="flex justify-between">
+              <div className="mt-6 space-y-3 border-t border-gray-200 pt-6 text-sm text-black">
+                <div className="flex justify-between items-center text-black">
                   <span className="text-gray-600">Subtotal</span>
-                  <span>₹{subtotal.toLocaleString("en-IN")}</span>
+                  <span className="font-semibold text-black">₹{subtotal.toLocaleString("en-IN")}</span>
                 </div>
-                {appliedCoupon && (
-                  <div className="flex justify-between text-green-600 font-bold">
-                    <span>Discount ({appliedCoupon.code})</span>
-                    <span>-₹{discountAmount.toLocaleString("en-IN")}</span>
+                {appliedCoupon && discountAmount > 0 && (
+                  <div className="flex justify-between items-center text-green-600 font-bold">
+                    <span>
+                      Discount ({appliedCoupon.code})
+                      {appliedCoupon.maxDiscountCap && appliedCoupon.discountType === "percentage" && discountAmount >= appliedCoupon.maxDiscountCap && (
+                        <span className="ml-1 text-[11px] font-normal text-gray-500">(Capped at ₹{appliedCoupon.maxDiscountCap})</span>
+                      )}
+                    </span>
+                    <span className="text-green-600">-₹{discountAmount.toLocaleString("en-IN")}</span>
                   </div>
                 )}
-                <div className="flex justify-between">
+                <div className="flex justify-between items-center text-black">
                   <span className="text-gray-600">Shipping</span>
-                  <span>₹{shippingCost.toLocaleString("en-IN")}</span>
+                  {isFreeShipping ? (
+                    <span className="font-bold text-green-600">
+                      <span className="line-through text-gray-400 mr-1.5 font-normal">₹{shippingCost.toLocaleString("en-IN")}</span>
+                      FREE
+                    </span>
+                  ) : (
+                    <span className="font-semibold text-black">₹{shippingCost.toLocaleString("en-IN")}</span>
+                  )}
                 </div>
-                <div className="flex justify-between border-t border-gray-200 pt-3 text-lg font-bold">
-                  <span>Total</span>
-                  <span>₹{total.toLocaleString("en-IN")}</span>
+                <div className="flex justify-between items-center border-t border-gray-200 pt-3 text-lg font-bold text-black">
+                  <span className="text-black">Total</span>
+                  <span className="text-black">₹{total.toLocaleString("en-IN")}</span>
                 </div>
               </div>
 

@@ -1,8 +1,49 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+const isServer = typeof window === "undefined";
+const isDev = process.env.NODE_ENV === "development";
+export const DEFAULT_BACKEND_URL = "https://firebrick-gnat-591688.hostingersite.com/api";
+export const DEFAULT_DEV_URL = "http://localhost:5000/api";
 
-if (!API_URL) {
-  throw new Error("NEXT_PUBLIC_API_URL is not configured");
+export function resolveApiUrl(): string {
+  let envUrl = (process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_URL || "").trim();
+
+  // In development mode, allow localhost / 127.0.0.1 or fallback to local backend (http://localhost:5000/api)
+  if (isDev) {
+    if (!envUrl) {
+      return DEFAULT_DEV_URL;
+    }
+    if (!envUrl.startsWith("http://") && !envUrl.startsWith("https://")) {
+      envUrl = `http://${envUrl}`;
+    }
+    envUrl = envUrl.replace(/\/+$/, "");
+    return envUrl.endsWith("/api") ? envUrl : `${envUrl}/api`;
+  }
+
+  // In production mode:
+  // If unset, or pointing to local / render / frontend domain, use canonical backend
+  if (
+    !envUrl ||
+    envUrl.includes("localhost") ||
+    envUrl.includes("127.0.0.1") ||
+    envUrl.includes("render.com") ||
+    envUrl.includes("jerseyspot.online")
+  ) {
+    return DEFAULT_BACKEND_URL;
+  }
+
+  // Ensure protocol is present
+  if (!envUrl.startsWith("http://") && !envUrl.startsWith("https://")) {
+    envUrl = `https://${envUrl}`;
+  }
+
+  // Strip trailing slashes
+  envUrl = envUrl.replace(/\/+$/, "");
+
+  // Ensure /api suffix
+  return envUrl.endsWith("/api") ? envUrl : `${envUrl}/api`;
 }
+
+export const SERVER_API_URL = resolveApiUrl();
+export const API_URL = isServer ? SERVER_API_URL : "/api";
 
 export function isTokenExpired(token: string | null): boolean {
   if (!token) return false;
@@ -57,10 +98,10 @@ export async function getProducts(params = "", noCache = false) {
   const fetchOptions: RequestInit = noCache ? { cache: "no-store" } : { next: { revalidate: 60 } };
 
   try {
-    const response = await fetch(
-      `${API_URL}/products${params}`,
-      fetchOptions
-    );
+    const response = await fetch(`${API_URL}/products${params}`, {
+      ...fetchOptions,
+      signal: AbortSignal.timeout(15000),
+    });
 
     if (!response.ok) {
       console.warn("Failed to fetch products:", response.status);
@@ -74,14 +115,14 @@ export async function getProducts(params = "", noCache = false) {
   }
 }
 
-export async function getProduct(slug: string, noCache = false) {
+export async function getProduct(slug: string, noCache = true) {
   const fetchOptions: RequestInit = noCache ? { cache: "no-store" } : { next: { revalidate: 60 } };
 
   try {
-    const response = await fetch(
-      `${API_URL}/products/${slug}`,
-      fetchOptions
-    );
+    const response = await fetch(`${API_URL}/products/${slug}`, {
+      ...fetchOptions,
+      signal: AbortSignal.timeout(15000),
+    });
 
     if (!response.ok) {
       console.warn("Failed to fetch product:", slug, response.status);
@@ -354,6 +395,24 @@ export async function verifyPayment(paymentData: any) {
   return response.json();
 }
 
+export async function verifyOrderStatus(orderId: string) {
+  const token = typeof window !== 'undefined' ? (localStorage.getItem('jerseyspot-token') || localStorage.getItem('jerseyspot-admin-token')) : null;
+  const response = await fetch(`${API_URL}/orders/${orderId}/verify-status`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || "Failed to verify order status");
+  }
+
+  return response.json();
+}
+
 // ----------------------------------------------------
 // NEW ADDITIONS
 // ----------------------------------------------------
@@ -381,11 +440,14 @@ export async function getOrders(noCache = false) {
   return response.json();
 }
 
-export async function getSiteConfig(noCache = false) {
+export async function getSiteConfig(noCache = true) {
   const fetchOptions: RequestInit = noCache ? { cache: "no-store" } : { next: { revalidate: 60 } };
   
   try {
-    const response = await apiFetch(`${API_URL}/config/site`, fetchOptions);
+    const response = await apiFetch(`${API_URL}/config/site`, {
+      ...fetchOptions,
+      signal: AbortSignal.timeout(15000),
+    });
     
     if (!response.ok) {
       return { config: { deliveryCharge: 150 } };
@@ -506,14 +568,19 @@ export async function getAds(activeOnly = false, position?: string) {
   if (activeOnly) url += `activeOnly=true&`;
   if (position) url += `position=${position}&`;
   
-  const response = await fetch(url, {
-    next: { revalidate: 60 } // Cache for 60 seconds
-  });
-  
-  if (!response.ok) {
-    throw new Error("Failed to fetch ads");
+  try {
+    const response = await fetch(url, {
+      next: { revalidate: 60 },
+      signal: AbortSignal.timeout(15000),
+    });
+    
+    if (!response.ok) {
+      return { success: false, ads: [] };
+    }
+    return await response.json();
+  } catch (err) {
+    return { success: false, ads: [] };
   }
-  return response.json();
 }
 
 export async function createAd(adData: any) {
@@ -799,10 +866,13 @@ export async function getCoupons() {
 
 export async function createCoupon(couponData: {
   code: string;
-  discountType: "percentage" | "fixed";
+  discountType: "percentage" | "fixed" | "free_shipping";
   discountValue: number;
   usageLimit?: number;
   isOneTimePerUser?: boolean;
+  applyToShipping?: boolean;
+  minOrderAmount?: number;
+  maxDiscountCap?: number;
 }) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
   const response = await apiFetch(`${API_URL}/coupons`, {
@@ -861,6 +931,66 @@ export async function bulkUpdateStock(ids: string[], stock: number = 0) {
   return response.json();
 }
 
+export async function bulkUpdateCategory(ids: string[], category: string) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
+
+  const response = await fetch(`${API_URL}/products/bulk-category`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({ ids, category }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || "Failed to update category");
+  }
+
+  return response.json();
+}
+
+export async function bulkUpdateProducts(updates: any[]) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
+
+  const response = await fetch(`${API_URL}/products/bulk-update`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({ updates }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || "Failed to bulk update products");
+  }
+
+  return response.json();
+}
+
+export async function reorderProducts(orderedIds: string[]) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
+
+  const response = await fetch(`${API_URL}/products/reorder`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({ orderedIds }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || "Failed to reorder products");
+  }
+
+  return response.json();
+}
+
 export async function deleteCoupon(id: string) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
   const response = await apiFetch(`${API_URL}/coupons/${id}`, {
@@ -876,9 +1006,10 @@ export async function deleteCoupon(id: string) {
   return response.json();
 }
 
-export async function validateCoupon(code: string) {
+export async function validateCoupon(code: string, subtotal?: number) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-token') : null;
-  const response = await apiFetch(`${API_URL}/coupons/validate/${code}`, {
+  const query = subtotal !== undefined ? `?subtotal=${encodeURIComponent(subtotal)}` : '';
+  const response = await apiFetch(`${API_URL}/coupons/validate/${encodeURIComponent(code)}${query}`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
