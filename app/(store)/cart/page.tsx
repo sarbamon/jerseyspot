@@ -4,7 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Trash2 } from "lucide-react";
 import { useStore } from "@/components/StoreProvider";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { getProduct } from "@/lib/api";
 
 export default function CartPage() {
   const {
@@ -17,6 +18,45 @@ export default function CartPage() {
   } = useStore();
 
   // No forced login on cart page; users can view cart as guests.
+  const [liveStockMap, setLiveStockMap] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (cart.length === 0) return;
+    let active = true;
+
+    const uniqueSlugs = Array.from(new Set(cart.map((item) => item.slug).filter(Boolean)));
+    Promise.all(
+      uniqueSlugs.map((slug) =>
+        getProduct(slug, true)
+          .then((res) => ({ slug, product: res?.product || null }))
+          .catch(() => ({ slug, product: null }))
+      )
+    ).then((results) => {
+      if (!active) return;
+      const bySlug = new Map(results.map((r) => [r.slug, r.product]));
+      const nextMap: Record<string, number> = {};
+      cart.forEach((item) => {
+        const liveProd = bySlug.get(item.slug);
+        if (!liveProd || liveProd.stock <= 0) {
+          nextMap[`${item._id}-${item.size}`] = 0;
+        } else {
+          const sizeObj = liveProd.sizes?.find((s: any) => s.size === item.size);
+          nextMap[`${item._id}-${item.size}`] = sizeObj ? sizeObj.stock : liveProd.stock;
+        }
+      });
+      setLiveStockMap(nextMap);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [cart]);
+
+  const hasStockIssue = cart.some((item) => {
+    const key = `${item._id}-${item.size}`;
+    if (!(key in liveStockMap)) return false;
+    return liveStockMap[key] <= 0 || item.quantity > liveStockMap[key];
+  });
 
   const subtotal = cart.reduce(
     (total, item) =>
@@ -84,6 +124,27 @@ export default function CartPage() {
                   <p className="mt-1 text-sm text-gray-500">
                     Size: {item.size}
                   </p>
+
+                  {(() => {
+                    const key = `${item._id}-${item.size}`;
+                    if (!(key in liveStockMap)) return null;
+                    const avail = liveStockMap[key];
+                    if (avail <= 0) {
+                      return (
+                        <span className="mt-1 inline-block w-fit rounded bg-red-100 px-2 py-0.5 text-[10px] font-bold uppercase text-red-700">
+                          Out of Stock
+                        </span>
+                      );
+                    }
+                    if (item.quantity > avail) {
+                      return (
+                        <span className="mt-1 inline-block w-fit rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                          Only {avail} left in stock
+                        </span>
+                      );
+                    }
+                    return null;
+                  })()}
 
                   <p className="mt-2 font-bold">
                     ₹{item.price.toLocaleString("en-IN")}
@@ -155,12 +216,27 @@ export default function CartPage() {
               Shipping and taxes calculated at checkout.
             </p>
 
-            <Link
-              href="/checkout"
-              className="mt-6 block bg-black px-6 py-4 text-center text-sm font-bold tracking-wider text-[#f4c84a]"
-            >
-              PROCEED TO CHECKOUT
-            </Link>
+            {hasStockIssue ? (
+              <div className="mt-6">
+                <button
+                  type="button"
+                  disabled
+                  className="block w-full cursor-not-allowed bg-gray-300 px-6 py-4 text-center text-sm font-bold tracking-wider text-gray-500"
+                >
+                  PROCEED TO CHECKOUT
+                </button>
+                <p className="mt-2 text-center text-xs font-semibold text-red-600">
+                  Please remove or adjust out-of-stock items to continue.
+                </p>
+              </div>
+            ) : (
+              <Link
+                href="/checkout"
+                className="mt-6 block bg-black px-6 py-4 text-center text-sm font-bold tracking-wider text-[#f4c84a]"
+              >
+                PROCEED TO CHECKOUT
+              </Link>
+            )}
           </div>
 
         </div>
