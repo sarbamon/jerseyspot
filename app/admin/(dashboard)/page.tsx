@@ -46,6 +46,8 @@ export default function AdminDashboardPage() {
     cancelled: 0,
   });
   const [dailySales, setDailySales] = useState<{ day: string; date: string; amount: number; count: number }[]>([]);
+  const [monthlyRevenue, setMonthlyRevenue] = useState<{ key: string; label: string; revenue: number; orders: number }[]>([]);
+  const [thisMonthRevenue, setThisMonthRevenue] = useState(0);
 
   const loadData = async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -85,6 +87,7 @@ export default function AdminDashboardPage() {
 
       // Track item sales frequency
       const productSalesMap: { [id: string]: { name: string; image: string; qty: number; revenue: number } } = {};
+      const monthMap = new Map<string, { key: string; label: string; revenue: number; orders: number }>();
 
       orders.forEach((o: any) => {
         const status = o.deliveryStatus || "Order Received";
@@ -96,8 +99,19 @@ export default function AdminDashboardPage() {
           totalCancelledAmount += o.totalPrice || 0;
         } else if (o.isPaid) {
           // Add to revenue ONLY if not cancelled
-          revenue += o.totalPrice || 0;
+          const orderAmount = Number(o.totalPrice) || 0;
+          revenue += orderAmount;
           validPaidCount++;
+
+          const orderDate = new Date(o.paidAt || o.createdAt);
+          if (!isNaN(orderDate.getTime())) {
+            const key = `${orderDate.getFullYear()}-${String(orderDate.getMonth() + 1).padStart(2, "0")}`;
+            const label = orderDate.toLocaleString("en-IN", { month: "long", year: "numeric" });
+            const existing = monthMap.get(key) || { key, label, revenue: 0, orders: 0 };
+            existing.revenue += orderAmount;
+            existing.orders += 1;
+            monthMap.set(key, existing);
+          }
 
           if (isDelivered) {
             deliveredCount++;
@@ -138,6 +152,11 @@ export default function AdminDashboardPage() {
       setTopProducts(topList);
 
       setTotalRevenue(revenue);
+      const sortedMonths = Array.from(monthMap.values()).sort((a, b) => b.key.localeCompare(a.key));
+      setMonthlyRevenue(sortedMonths);
+      const nowMonth = new Date();
+      const currentMonthKey = `${nowMonth.getFullYear()}-${String(nowMonth.getMonth() + 1).padStart(2, "0")}`;
+      setThisMonthRevenue(monthMap.get(currentMonthKey)?.revenue || 0);
       setCancelledValue(totalCancelledAmount);
       setActiveOrdersCount(activeCount);
       setDeliveredOrdersCount(deliveredCount);
@@ -275,6 +294,9 @@ export default function AdminDashboardPage() {
                   </span>
                   <span>(Excludes cancelled orders)</span>
                 </div>
+                <p className="mt-1.5 text-xs font-semibold text-gray-700">
+                  This month: ₹{thisMonthRevenue.toLocaleString("en-IN")}
+                </p>
               </div>
             </div>
 
@@ -517,6 +539,63 @@ export default function AdminDashboardPage() {
                 <span>Manage Order Shipments</span>
                 <ArrowRight size={14} />
               </Link>
+            </div>
+          </div>
+
+          {/* 3B. MONTHLY REVENUE BREAKDOWN */}
+          <div className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+            <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
+              <div>
+                <h2 className="font-serif text-base sm:text-lg font-bold text-gray-900">
+                  Monthly Revenue
+                </h2>
+                <p className="text-xs text-gray-500">Net paid revenue by month (excludes cancelled orders)</p>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm text-gray-600">
+                <thead className="bg-gray-50/80 text-xs font-bold uppercase tracking-wider text-gray-500">
+                  <tr>
+                    <th className="px-6 py-3.5">Month</th>
+                    <th className="px-6 py-3.5">Paid Orders</th>
+                    <th className="px-6 py-3.5 w-1/3">Share</th>
+                    <th className="px-6 py-3.5 text-right">Revenue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {monthlyRevenue.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-6 py-8 text-center text-gray-500">
+                        No revenue data yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    (() => {
+                      const maxMonthRevenue = Math.max(...monthlyRevenue.map((m) => m.revenue), 1);
+                      return monthlyRevenue.map((m) => {
+                        const pct = Math.round((m.revenue / maxMonthRevenue) * 100);
+                        return (
+                          <tr key={m.key} className="transition-colors hover:bg-gray-50/70">
+                            <td className="px-6 py-3.5 font-bold text-gray-900">{m.label}</td>
+                            <td className="px-6 py-3.5">{m.orders}</td>
+                            <td className="px-6 py-3.5">
+                              <div className="h-2 w-full rounded-full bg-gray-100 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-emerald-600"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </td>
+                            <td className="px-6 py-3.5 text-right font-bold text-gray-900">
+                              ₹{m.revenue.toLocaleString("en-IN")}
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 

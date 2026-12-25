@@ -45,7 +45,56 @@ export function resolveApiUrl(): string {
 export const SERVER_API_URL = resolveApiUrl();
 export const API_URL = isServer ? SERVER_API_URL : "/api";
 
-export async function getProducts(params = "", noCache = true) {
+export function isTokenExpired(token: string | null): boolean {
+  if (!token) return false;
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64));
+    if (typeof payload.exp !== "number") return false;
+    return Date.now() >= payload.exp * 1000;
+  } catch {
+    return false;
+  }
+}
+
+export function clearUserSession() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem("jerseyspot-auth");
+  localStorage.removeItem("jerseyspot-token");
+  localStorage.removeItem("jerseyspot-user");
+  window.dispatchEvent(new Event("jerseyspot-auth-expired"));
+}
+
+export function clearAdminSession() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem("jerseyspot-admin-auth");
+  localStorage.removeItem("jerseyspot-admin-token");
+  localStorage.removeItem("jerseyspot-admin-user");
+  window.dispatchEvent(new Event("jerseyspot-admin-auth-expired"));
+}
+
+async function apiFetch(url: string, init?: RequestInit): Promise<Response> {
+  const response = await fetch(url, init);
+  if (response.status === 401 && typeof window !== "undefined") {
+    const headers = init?.headers as Record<string, string> | undefined;
+    const authHeader = headers?.Authorization || headers?.authorization;
+    const sentToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+
+    if (sentToken) {
+      if (sentToken === localStorage.getItem("jerseyspot-token")) {
+        clearUserSession();
+      }
+      if (sentToken === localStorage.getItem("jerseyspot-admin-token")) {
+        clearAdminSession();
+      }
+    }
+  }
+  return response;
+}
+
+export async function getProducts(params = "", noCache = false) {
   const fetchOptions: RequestInit = noCache ? { cache: "no-store" } : { next: { revalidate: 60 } };
 
   try {
@@ -90,7 +139,7 @@ export async function getProduct(slug: string, noCache = true) {
 export async function createProduct(productData: any) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
 
-  const response = await fetch(`${API_URL}/products`, {
+  const response = await apiFetch(`${API_URL}/products`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -108,7 +157,7 @@ export async function createProduct(productData: any) {
 }
 
 export async function loginUser(credentials: any) {
-  const response = await fetch(`${API_URL}/auth/login`, {
+  const response = await apiFetch(`${API_URL}/auth/login`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -125,7 +174,7 @@ export async function loginUser(credentials: any) {
 }
 
 export async function googleLoginUser(idToken: string) {
-  const response = await fetch(`${API_URL}/auth/google`, {
+  const response = await apiFetch(`${API_URL}/auth/google`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -142,7 +191,7 @@ export async function googleLoginUser(idToken: string) {
 }
 
 export async function registerUser(credentials: any) {
-  const response = await fetch(`${API_URL}/auth/register`, {
+  const response = await apiFetch(`${API_URL}/auth/register`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -160,7 +209,7 @@ export async function registerUser(credentials: any) {
 
 export async function getUsers() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
-  const response = await fetch(`${API_URL}/auth/users`, {
+  const response = await apiFetch(`${API_URL}/auth/users`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
@@ -177,7 +226,7 @@ export async function getUsers() {
 
 export async function adminResetUserPassword(userId: string, newPassword: string) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
-  const response = await fetch(`${API_URL}/auth/users/${userId}/reset-password`, {
+  const response = await apiFetch(`${API_URL}/auth/users/${userId}/reset-password`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -197,7 +246,7 @@ export async function adminResetUserPassword(userId: string, newPassword: string
 export async function updateAdminProfile(data: any) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
 
-  const response = await fetch(`${API_URL}/auth/profile`, {
+  const response = await apiFetch(`${API_URL}/auth/profile`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -217,7 +266,7 @@ export async function updateAdminProfile(data: any) {
 export async function updateProduct(id: string, productData: any) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
 
-  const response = await fetch(`${API_URL}/products/${id}`, {
+  const response = await apiFetch(`${API_URL}/products/${id}`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -237,7 +286,7 @@ export async function updateProduct(id: string, productData: any) {
 export async function deleteProduct(id: string) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
 
-  const response = await fetch(`${API_URL}/products/${id}`, {
+  const response = await apiFetch(`${API_URL}/products/${id}`, {
     method: "DELETE",
     headers: {
       "Content-Type": "application/json",
@@ -256,7 +305,7 @@ export async function deleteProduct(id: string) {
 export async function restoreProduct(id: string) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
 
-  const response = await fetch(`${API_URL}/products/${id}/restore`, {
+  const response = await apiFetch(`${API_URL}/products/${id}/restore`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -281,7 +330,7 @@ export async function uploadImages(files: FileList | File[]) {
     formData.append("images", fileArray[i]);
   }
 
-  const response = await fetch(`${API_URL}/upload`, {
+  const response = await apiFetch(`${API_URL}/upload`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -302,7 +351,7 @@ export async function uploadImages(files: FileList | File[]) {
 // ----------------------------------------------------
 
 export async function getRazorpayKey() {
-  const response = await fetch(`${API_URL}/orders/config/razorpay`);
+  const response = await apiFetch(`${API_URL}/orders/config/razorpay`);
   if (!response.ok) throw new Error("Failed to fetch Razorpay key");
   const data = await response.json();
   return data.clientId;
@@ -310,7 +359,7 @@ export async function getRazorpayKey() {
 
 export async function placeOrder(orderData: any) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-token') : null;
-  const response = await fetch(`${API_URL}/orders`, {
+  const response = await apiFetch(`${API_URL}/orders`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -329,7 +378,7 @@ export async function placeOrder(orderData: any) {
 
 export async function verifyPayment(paymentData: any) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-token') : null;
-  const response = await fetch(`${API_URL}/orders/verify`, {
+  const response = await apiFetch(`${API_URL}/orders/verify`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -377,7 +426,7 @@ export async function getOrders(noCache = false) {
   
   const fetchOptions: RequestInit = noCache ? { cache: "no-store" } : { next: { revalidate: 60 } };
   
-  const response = await fetch(`${API_URL}/orders`, {
+  const response = await apiFetch(`${API_URL}/orders`, {
     ...fetchOptions,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -395,7 +444,7 @@ export async function getSiteConfig(noCache = true) {
   const fetchOptions: RequestInit = noCache ? { cache: "no-store" } : { next: { revalidate: 60 } };
   
   try {
-    const response = await fetch(`${API_URL}/config/site`, {
+    const response = await apiFetch(`${API_URL}/config/site`, {
       ...fetchOptions,
       signal: AbortSignal.timeout(15000),
     });
@@ -415,7 +464,7 @@ export async function getSiteConfig(noCache = true) {
 
 export async function updateSiteConfig(configData: any) {
   const token = typeof window !== 'undefined' ? localStorage.getItem("jerseyspot-admin-token") : null;
-  const response = await fetch(`${API_URL}/config/site`, {
+  const response = await apiFetch(`${API_URL}/config/site`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -440,7 +489,7 @@ export async function getMyOrders(noCache = false) {
   
   const fetchOptions: RequestInit = noCache ? { cache: "no-store" } : { next: { revalidate: 60 } };
   
-  const response = await fetch(`${API_URL}/orders/myorders`, {
+  const response = await apiFetch(`${API_URL}/orders/myorders`, {
     ...fetchOptions,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -462,7 +511,7 @@ export async function getMyOrderById(id: string, noCache = false) {
   
   const fetchOptions: RequestInit = noCache ? { cache: "no-store" } : { next: { revalidate: 60 } };
   
-  const response = await fetch(`${API_URL}/orders/myorders/${id}`, {
+  const response = await apiFetch(`${API_URL}/orders/myorders/${id}`, {
     ...fetchOptions,
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -482,7 +531,7 @@ export async function updateDeliveryStatus(orderId: string, status: string, otp?
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");
   }
   
-  const response = await fetch(`${API_URL}/orders/${orderId}/deliverystatus`, {
+  const response = await apiFetch(`${API_URL}/orders/${orderId}/deliverystatus`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -501,7 +550,7 @@ export async function updateDeliveryStatus(orderId: string, status: string, otp?
 
 export async function fetchICarryPickupAddresses() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
-  const response = await fetch(`${API_URL}/orders/icarry-pickup-addresses`, {
+  const response = await apiFetch(`${API_URL}/orders/icarry-pickup-addresses`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     }
@@ -540,7 +589,7 @@ export async function createAd(adData: any) {
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");
   }
   
-  const response = await fetch(`${API_URL}/ads`, {
+  const response = await apiFetch(`${API_URL}/ads`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -563,7 +612,7 @@ export async function updateAd(id: string, adData: any) {
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");
   }
   
-  const response = await fetch(`${API_URL}/ads/${id}`, {
+  const response = await apiFetch(`${API_URL}/ads/${id}`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -586,7 +635,7 @@ export async function deleteAd(id: string) {
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");
   }
   
-  const response = await fetch(`${API_URL}/ads/${id}`, {
+  const response = await apiFetch(`${API_URL}/ads/${id}`, {
     method: "DELETE",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -607,7 +656,7 @@ export async function deleteOrder(id: string) {
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");
   }
 
-  const response = await fetch(`${API_URL}/orders/${id}`, {
+  const response = await apiFetch(`${API_URL}/orders/${id}`, {
     method: "DELETE",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -628,7 +677,7 @@ export async function cancelOrder(id: string, cancelReason?: string) {
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");
   }
 
-  const response = await fetch(`${API_URL}/orders/${id}/cancel`, {
+  const response = await apiFetch(`${API_URL}/orders/${id}/cancel`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -651,7 +700,7 @@ export const bookShipment = async (orderId: string, pickupAddressId: string, shi
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");
   }
 
-  const res = await fetch(`${API_URL}/orders/${orderId}/book-shipment`, {
+  const res = await apiFetch(`${API_URL}/orders/${orderId}/book-shipment`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -672,7 +721,7 @@ export const getOrderTracking = async (orderId: string) => {
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");
   }
 
-  const res = await fetch(`${API_URL}/orders/${orderId}/tracking`, {
+  const res = await apiFetch(`${API_URL}/orders/${orderId}/tracking`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
@@ -693,7 +742,7 @@ export const updateOrderTracking = async (
     token = localStorage.getItem("jerseyspot-admin-token");
   }
 
-  const res = await fetch(`${API_URL}/orders/${orderId}/tracking`, {
+  const res = await apiFetch(`${API_URL}/orders/${orderId}/tracking`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -714,7 +763,7 @@ export const deleteOrderTracking = async (orderId: string) => {
     token = localStorage.getItem("jerseyspot-admin-token");
   }
 
-  const res = await fetch(`${API_URL}/orders/${orderId}/tracking`, {
+  const res = await apiFetch(`${API_URL}/orders/${orderId}/tracking`, {
     method: "DELETE",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -733,7 +782,7 @@ export const syncICarryStatuses = async () => {
     token = localStorage.getItem("jerseyspot-admin-token");
   }
 
-  const res = await fetch(`${API_URL}/orders/sync-icarry-statuses`, {
+  const res = await apiFetch(`${API_URL}/orders/sync-icarry-statuses`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -752,7 +801,7 @@ export const syncSingleICarryStatus = async (orderId: string) => {
     token = localStorage.getItem("jerseyspot-admin-token");
   }
 
-  const res = await fetch(`${API_URL}/orders/${orderId}/sync-icarry-status`, {
+  const res = await apiFetch(`${API_URL}/orders/${orderId}/sync-icarry-status`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -766,7 +815,7 @@ export const syncSingleICarryStatus = async (orderId: string) => {
 };
 
 export const checkPincode = async (pincode: string) => {
-  const res = await fetch(`${API_URL}/orders/check-pincode?pincode=${pincode}`);
+  const res = await apiFetch(`${API_URL}/orders/check-pincode?pincode=${pincode}`);
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.message || "Pincode is unserviceable");
@@ -780,7 +829,7 @@ export const checkRates = async (shipmentDetails: any) => {
     token = localStorage.getItem("jerseyspot-admin-token");
   }
   
-  const res = await fetch(`${API_URL}/orders/check-rates`, {
+  const res = await apiFetch(`${API_URL}/orders/check-rates`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -802,7 +851,7 @@ export const checkRates = async (shipmentDetails: any) => {
 
 export async function getCoupons() {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
-  const response = await fetch(`${API_URL}/coupons`, {
+  const response = await apiFetch(`${API_URL}/coupons`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
@@ -826,7 +875,7 @@ export async function createCoupon(couponData: {
   maxDiscountCap?: number;
 }) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
-  const response = await fetch(`${API_URL}/coupons`, {
+  const response = await apiFetch(`${API_URL}/coupons`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -845,7 +894,7 @@ export async function createCoupon(couponData: {
 export async function bulkDeleteProducts(ids: string[]) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
 
-  const response = await fetch(`${API_URL}/products/bulk`, {
+  const response = await apiFetch(`${API_URL}/products/bulk`, {
     method: "DELETE",
     headers: {
       "Content-Type": "application/json",
@@ -865,7 +914,7 @@ export async function bulkDeleteProducts(ids: string[]) {
 export async function bulkUpdateStock(ids: string[], stock: number = 0) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
 
-  const response = await fetch(`${API_URL}/products/bulk-stock`, {
+  const response = await apiFetch(`${API_URL}/products/bulk-stock`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -944,7 +993,7 @@ export async function reorderProducts(orderedIds: string[]) {
 
 export async function deleteCoupon(id: string) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
-  const response = await fetch(`${API_URL}/coupons/${id}`, {
+  const response = await apiFetch(`${API_URL}/coupons/${id}`, {
     method: "DELETE",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
@@ -960,7 +1009,7 @@ export async function deleteCoupon(id: string) {
 export async function validateCoupon(code: string, subtotal?: number) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-token') : null;
   const query = subtotal !== undefined ? `?subtotal=${encodeURIComponent(subtotal)}` : '';
-  const response = await fetch(`${API_URL}/coupons/validate/${encodeURIComponent(code)}${query}`, {
+  const response = await apiFetch(`${API_URL}/coupons/validate/${encodeURIComponent(code)}${query}`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
@@ -976,7 +1025,7 @@ export async function validateCoupon(code: string, subtotal?: number) {
 export async function updateUserProfile(profileData: any) {
   const token = typeof window !== 'undefined' ? (localStorage.getItem('jerseyspot-token') || localStorage.getItem('jerseyspot-admin-token')) : null;
 
-  const response = await fetch(`${API_URL}/auth/profile`, {
+  const response = await apiFetch(`${API_URL}/auth/profile`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -996,7 +1045,7 @@ export async function updateUserProfile(profileData: any) {
 export async function getUserProfile() {
   const token = typeof window !== 'undefined' ? (localStorage.getItem('jerseyspot-token') || localStorage.getItem('jerseyspot-admin-token')) : null;
 
-  const response = await fetch(`${API_URL}/auth/profile`, {
+  const response = await apiFetch(`${API_URL}/auth/profile`, {
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     },

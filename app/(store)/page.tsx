@@ -5,15 +5,12 @@ import FeaturedProducts from "@/components/FeaturedProducts";
 import CustomJerseyBanner from "@/components/CustomJerseyBanner";
 import WhyChooseUs from "@/components/WhyChooseUs";
 import Reviews from "@/components/Reviews";
-import { getProducts, getSiteConfig } from "@/lib/api";
+import { getSiteConfig } from "@/lib/api";
 import Script from "next/script";
 
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const data = await getProducts("", true);
-  const products = data.products;
-
   let siteConfig: any = {
     heroImage: "",
     heroImages: [],
@@ -21,7 +18,7 @@ export default async function Home() {
     heroSubtitle: "PREMIUM JERSEYS FOR EVERY FAN"
   };
   try {
-    const configData = await getSiteConfig(true);
+    const configData = await getSiteConfig();
     if (configData && configData.config) {
       siteConfig = configData.config;
     }

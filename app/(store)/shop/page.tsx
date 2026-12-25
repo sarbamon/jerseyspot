@@ -28,7 +28,7 @@ export default async function ShopPage({
   try {
     // We import getSiteConfig at the top if needed (it is already imported usually, wait let me check imports)
     const { getSiteConfig } = await import("@/lib/api");
-    const configData = await getSiteConfig(true);
+    const configData = await getSiteConfig();
     if (configData.config && configData.config.categories) {
       siteCategories = configData.config.categories.map((c: any) => ({
         label: c.name,
