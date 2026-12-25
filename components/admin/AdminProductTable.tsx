@@ -137,8 +137,12 @@ export default function AdminProductTable({
     stockFilter !== "all" ||
     searchFilter !== "";
 
-  // Products to display in table (when reorder mode is active, display in direct local order)
-  const displayProducts = isReorderMode ? localProducts : filteredProducts;
+  // Products to display in table (when reorder mode is active, preserve localProducts order and allow category filtering)
+  const displayProducts = isReorderMode
+    ? selectedCategory === "all"
+      ? localProducts
+      : localProducts.filter((p) => p.category === selectedCategory)
+    : filteredProducts;
 
   const resetFilters = () => {
     setSelectedCategory("all");
@@ -170,9 +174,23 @@ export default function AdminProductTable({
       setDragOverIndex(null);
       return;
     }
+    const fromItem = displayProducts[draggedIndex];
+    const toItem = displayProducts[dropIndex];
+    if (!fromItem || !toItem) {
+      setDraggedIndex(null);
+      setDragOverIndex(null);
+      return;
+    }
+    const realFrom = localProducts.findIndex((p) => p._id === fromItem._id);
+    const realTo = localProducts.findIndex((p) => p._id === toItem._id);
+    if (realFrom === -1 || realTo === -1) {
+      setDraggedIndex(null);
+      setDragOverIndex(null);
+      return;
+    }
     const items = [...localProducts];
-    const [movedItem] = items.splice(draggedIndex, 1);
-    items.splice(dropIndex, 0, movedItem);
+    const [movedItem] = items.splice(realFrom, 1);
+    items.splice(realTo, 0, movedItem);
     setLocalProducts(items);
     setHasReordered(true);
     setDraggedIndex(null);
@@ -186,10 +204,16 @@ export default function AdminProductTable({
 
   const moveItem = (fromIndex: number, direction: "up" | "down") => {
     const toIndex = direction === "up" ? fromIndex - 1 : fromIndex + 1;
-    if (toIndex < 0 || toIndex >= localProducts.length) return;
+    if (toIndex < 0 || toIndex >= displayProducts.length) return;
+    const fromItem = displayProducts[fromIndex];
+    const toItem = displayProducts[toIndex];
+    if (!fromItem || !toItem) return;
+    const realFrom = localProducts.findIndex((p) => p._id === fromItem._id);
+    const realTo = localProducts.findIndex((p) => p._id === toItem._id);
+    if (realFrom === -1 || realTo === -1) return;
     const items = [...localProducts];
-    const [movedItem] = items.splice(fromIndex, 1);
-    items.splice(toIndex, 0, movedItem);
+    const [movedItem] = items.splice(realFrom, 1);
+    items.splice(realTo, 0, movedItem);
     setLocalProducts(items);
     setHasReordered(true);
   };
@@ -218,7 +242,10 @@ export default function AdminProductTable({
 
   const handleToggleReorderMode = () => {
     if (!isReorderMode) {
-      resetFilters();
+      setPriceSort("default");
+      setMaxPrice("");
+      setStockFilter("all");
+      setSearchFilter("");
       setIsBulkEditMode(false);
       setIsReorderMode(true);
     } else {
