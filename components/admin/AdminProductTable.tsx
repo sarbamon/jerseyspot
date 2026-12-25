@@ -141,7 +141,11 @@ export default function AdminProductTable({
   const displayProducts = isReorderMode
     ? selectedCategory === "all"
       ? localProducts
-      : localProducts.filter((p) => p.category === selectedCategory)
+      : localProducts.filter((p) => {
+          const prodCat = (p.category || "").toLowerCase();
+          const targetCat = selectedCategory.toLowerCase();
+          return prodCat === targetCat || prodCat.includes(targetCat);
+        })
     : filteredProducts;
 
   const resetFilters = () => {
