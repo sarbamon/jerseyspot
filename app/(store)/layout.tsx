@@ -3,6 +3,7 @@ import Footer from "@/components/Footer";
 import { StoreProvider } from "@/components/StoreProvider";
 import LoginModal from "@/components/LoginModal";
 import SetPasswordModal from "@/components/SetPasswordModal";
+import SnowEffect from "@/components/SnowEffect";
 import { getSiteConfig } from "@/lib/api";
 
 export default async function StoreLayout({
@@ -34,7 +35,8 @@ export default async function StoreLayout({
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-black text-white w-full max-w-full overflow-x-hidden">
+    <div className="store-dark flex min-h-screen flex-col bg-[#0a0a0a] text-white w-full max-w-full overflow-x-hidden">
+      <SnowEffect />
       <StoreProvider>
         <Header categories={categories} />
         <div className="flex-1 w-full max-w-full min-w-0 overflow-x-hidden">{children}</div>
