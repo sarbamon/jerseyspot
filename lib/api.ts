@@ -330,7 +330,7 @@ export async function uploadImages(files: FileList | File[]) {
     formData.append("images", fileArray[i]);
   }
 
-  const response = await apiFetch(`${API_URL}/upload`, {
+  const response = await apiFetch(`${SERVER_API_URL}/upload`, {
     method: "POST",
     headers: {
       ...(token ? { Authorization: `Bearer ${token}` } : {})

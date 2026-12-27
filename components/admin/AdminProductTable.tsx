@@ -63,6 +63,11 @@ export default function AdminProductTable({
 
   const [isSaving, setIsSaving] = useState(false);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number;
+    total: number;
+    stage: "uploading" | "saving";
+  } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isUpdatingStock, setIsUpdatingStock] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
@@ -361,22 +366,35 @@ export default function AdminProductTable({
 
       if (rowsWithPhotos.length > 0) {
         setUploadingPhotos(true);
-        for (const id of rowsWithPhotos) {
+        setUploadProgress({ current: 0, total: rowsWithPhotos.length, stage: "uploading" });
+        for (let idx = 0; idx < rowsWithPhotos.length; idx++) {
+          const id = rowsWithPhotos[idx];
           const file = edits[id].imageFile;
           if (file) {
             try {
               const res = await uploadImages([file]);
-              if (res && res.urls && res.urls.length > 0) {
-                uploadedImageMap[id] = res.urls[0];
+              if (!res || !res.urls || res.urls.length === 0) {
+                throw new Error("Server returned no uploaded image URL");
               }
+              uploadedImageMap[id] = res.urls[0];
+              setUploadProgress({ current: idx + 1, total: rowsWithPhotos.length, stage: "uploading" });
             } catch (uploadErr: any) {
               console.error(`Failed to upload photo for product ${id}:`, uploadErr);
-              throw new Error(`Failed to upload photo: ${uploadErr.message || "Upload error"}`);
+              throw new Error(`Failed to upload photo ${idx + 1} of ${rowsWithPhotos.length}: ${uploadErr.message || "Upload error"}`);
             }
           }
         }
+        if (Object.keys(uploadedImageMap).length !== rowsWithPhotos.length) {
+          throw new Error("Not all photos finished uploading. Please try again.");
+        }
         setUploadingPhotos(false);
       }
+
+      setUploadProgress({
+        current: rowsWithPhotos.length,
+        total: rowsWithPhotos.length,
+        stage: "saving",
+      });
 
       // 2. Build updates payload
       const updates = editKeys.map((id) => {
@@ -439,6 +457,8 @@ export default function AdminProductTable({
       });
     } finally {
       setIsSaving(false);
+      setUploadingPhotos(false);
+      setUploadProgress(null);
     }
   };
 
@@ -1200,6 +1220,40 @@ export default function AdminProductTable({
           </tbody>
         </table>
       </div>
+
+      {/* FULL-SCREEN UPLOAD & SAVE LOADING OVERLAY */}
+      {isSaving && uploadProgress && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl text-center">
+            <div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-gray-200 border-t-black" />
+            <h3 className="font-serif text-lg font-bold text-black">
+              {uploadProgress.stage === "uploading"
+                ? "Uploading Photos..."
+                : uploadProgress.total > 0
+                ? "All Photos Uploaded! Saving Changes..."
+                : "Saving Changes..."}
+            </h3>
+            {uploadProgress.total > 0 && (
+              <>
+                <p className="mt-1 text-sm text-gray-600">
+                  {uploadProgress.current} of {uploadProgress.total} photo{uploadProgress.total === 1 ? "" : "s"} uploaded
+                </p>
+                <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                  <div
+                    className="h-full rounded-full bg-black transition-all duration-300"
+                    style={{
+                      width: `${Math.round((uploadProgress.current / uploadProgress.total) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </>
+            )}
+            <p className="mt-3 text-xs text-gray-400">
+              Please wait — do not close or refresh this page.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
