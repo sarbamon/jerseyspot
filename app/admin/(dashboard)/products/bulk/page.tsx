@@ -21,6 +21,11 @@ interface BulkRow {
 export default function BulkProductsPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number;
+    total: number;
+    stage: "uploading" | "saving";
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -203,22 +208,52 @@ export default function BulkProductsPage() {
     setLoading(true);
 
     try {
-      // 1. Upload images for rows that have image files
+      // 1. Upload images for rows that have image files and verify all succeed
       const updatedRows = [...validRows];
+      const totalFilesToUpload = updatedRows.reduce(
+        (sum, r) => sum + (r.imageFiles ? r.imageFiles.length : 0),
+        0
+      );
+      let uploadedFilesCount = 0;
+
+      if (totalFilesToUpload > 0) {
+        setUploadProgress({ current: 0, total: totalFilesToUpload, stage: "uploading" });
+      } else {
+        setUploadProgress({ current: 0, total: 0, stage: "saving" });
+      }
 
       for (let i = 0; i < updatedRows.length; i++) {
         const row = updatedRows[i];
         if (row.imageFiles && row.imageFiles.length > 0) {
           try {
             const uploadRes = await uploadImages(row.imageFiles);
-            if (uploadRes && uploadRes.urls && uploadRes.urls.length > 0) {
-              row.uploadedUrls = uploadRes.urls;
+            const urls = uploadRes?.urls || [];
+            if (urls.length !== row.imageFiles.length) {
+              throw new Error(
+                `Only ${urls.length} of ${row.imageFiles.length} photos uploaded for "${row.name}"`
+              );
             }
-          } catch (err) {
+            row.uploadedUrls = urls;
+            uploadedFilesCount += urls.length;
+            setUploadProgress({
+              current: uploadedFilesCount,
+              total: totalFilesToUpload,
+              stage: "uploading",
+            });
+          } catch (err: any) {
             console.error(`Image upload failed for row ${i + 1}:`, err);
+            throw new Error(
+              `Photo upload failed for "${row.name || `Row ${i + 1}`}": ${err.message || "Please try again"}`
+            );
           }
         }
       }
+
+      setUploadProgress({
+        current: totalFilesToUpload,
+        total: totalFilesToUpload,
+        stage: "saving",
+      });
 
       // 2. Format product payloads
       const productsPayload = updatedRows.map((row) => {
@@ -285,6 +320,7 @@ export default function BulkProductsPage() {
       setError(err.message || "Failed to create products.");
     } finally {
       setLoading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -652,6 +688,40 @@ export default function BulkProductsPage() {
           </div>
         </div>
       </form>
+
+      {/* FULL-SCREEN UPLOAD & CREATE LOADING OVERLAY */}
+      {loading && uploadProgress && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl text-center">
+            <div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-4 border-gray-200 border-t-black" />
+            <h3 className="font-serif text-lg font-bold text-black">
+              {uploadProgress.stage === "uploading"
+                ? "Uploading Photos..."
+                : uploadProgress.total > 0
+                ? "All Photos Uploaded! Creating Products..."
+                : "Creating Products..."}
+            </h3>
+            {uploadProgress.total > 0 && (
+              <>
+                <p className="mt-1 text-sm text-gray-600">
+                  {uploadProgress.current} of {uploadProgress.total} photo{uploadProgress.total === 1 ? "" : "s"} uploaded
+                </p>
+                <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                  <div
+                    className="h-full rounded-full bg-black transition-all duration-300"
+                    style={{
+                      width: `${Math.round((uploadProgress.current / uploadProgress.total) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </>
+            )}
+            <p className="mt-3 text-xs text-gray-400">
+              Please wait — do not close or refresh this page.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
