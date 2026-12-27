@@ -92,10 +92,22 @@ a {
   border: 1px solid #333333;
 }
 
-/* Keep dark text on gold CTA buttons */
-.store-dark .bg-\[\#f4c84a\],
-.store-dark .bg-\[\#f4c84a\] * {
+/* Keep gold CTA buttons gold with dark text */
+.store-dark .bg-\[\#f4c84a\]:not(:disabled),
+.store-dark .bg-\[\#f5c542\]:not(:disabled) {
+  background-color: #f4c84a !important;
   color: #000000 !important;
+}
+
+.store-dark .bg-\[\#f4c84a\]:not(:disabled) *,
+.store-dark .bg-\[\#f5c542\]:not(:disabled) * {
+  color: #000000 !important;
+}
+
+.store-dark button:disabled {
+  background-color: #262626 !important;
+  color: #737373 !important;
+  border-color: #333333 !important;
 }
 
 /* Keep badge contrast readable */
