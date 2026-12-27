@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getCoupons, createCoupon, deleteCoupon } from "@/lib/api";
+import { getCoupons, createCoupon, deleteCoupon, toggleCouponVisibility } from "@/lib/api";
 import { Trash2, Plus, Tag, X } from "lucide-react";
 
 export default function AdminCouponsPage() {
@@ -18,6 +18,7 @@ export default function AdminCouponsPage() {
   const [maxDiscountCap, setMaxDiscountCap] = useState("");
   const [usageLimit, setUsageLimit] = useState("");
   const [isOneTimePerUser, setIsOneTimePerUser] = useState(false);
+  const [showToEveryone, setShowToEveryone] = useState(false);
   const [applyToShipping, setApplyToShipping] = useState(false);
 
   useEffect(() => {
@@ -49,6 +50,7 @@ export default function AdminCouponsPage() {
         discountValue: discountType === "free_shipping" ? 0 : Number(discountValue),
         usageLimit: usageLimit ? Number(usageLimit) : undefined,
         isOneTimePerUser,
+        showToEveryone,
         applyToShipping: discountType === "free_shipping" ? true : applyToShipping,
         minOrderAmount: minOrderAmount ? Number(minOrderAmount) : 0,
         maxDiscountCap: maxDiscountCap ? Number(maxDiscountCap) : undefined,
@@ -63,6 +65,7 @@ export default function AdminCouponsPage() {
         setMaxDiscountCap("");
         setUsageLimit("");
         setIsOneTimePerUser(false);
+        setShowToEveryone(false);
         setApplyToShipping(false);
         setDiscountType("percentage");
       } else {
@@ -80,6 +83,18 @@ export default function AdminCouponsPage() {
       setCoupons(coupons.filter((c) => c._id !== id));
     } catch (err: any) {
       alert(err.message || "Failed to delete coupon");
+    }
+  };
+
+  const handleToggleVisibility = async (coupon: any) => {
+    const nextValue = !coupon.showToEveryone;
+    try {
+      const res = await toggleCouponVisibility(coupon._id, nextValue);
+      if (res.success && res.coupon) {
+        setCoupons(coupons.map((c) => (c._id === coupon._id ? res.coupon : c)));
+      }
+    } catch (err: any) {
+      alert(err.message || "Failed to update visibility");
     }
   };
 
@@ -183,6 +198,18 @@ export default function AdminCouponsPage() {
                 1 TIME USE PER USER
               </label>
             </div>
+            <div className="flex items-center gap-2 mt-2">
+              <input
+                type="checkbox"
+                id="showToEveryone"
+                checked={showToEveryone}
+                onChange={(e) => setShowToEveryone(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-black focus:ring-black cursor-pointer"
+              />
+              <label htmlFor="showToEveryone" className="text-xs font-bold text-gray-600 uppercase tracking-wide cursor-pointer">
+                SHOW TO EVERYONE
+              </label>
+            </div>
             {discountType !== "free_shipping" && (
               <div className="flex items-center gap-2 mt-2">
                 <input
@@ -216,6 +243,7 @@ export default function AdminCouponsPage() {
               <th className="px-6 py-4 font-bold">Code</th>
               <th className="px-6 py-4 font-bold">Discount</th>
               <th className="px-6 py-4 font-bold">Usage</th>
+              <th className="px-6 py-4 font-bold text-center">Show to Everyone</th>
               <th className="px-6 py-4 font-bold text-right">Actions</th>
             </tr>
           </thead>
@@ -262,6 +290,15 @@ export default function AdminCouponsPage() {
                     <div className="text-[10px] text-blue-600 font-bold uppercase mt-1">1 Per User</div>
                   )}
                 </td>
+                <td className="px-6 py-4 text-center">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(coupon.showToEveryone)}
+                    onChange={() => handleToggleVisibility(coupon)}
+                    className="h-4 w-4 rounded border-gray-300 text-black focus:ring-black cursor-pointer"
+                    title="Show this coupon to everyone on the store"
+                  />
+                </td>
                 <td className="px-6 py-4 text-right">
                   <button
                     onClick={() => handleDelete(coupon._id)}
@@ -275,7 +312,7 @@ export default function AdminCouponsPage() {
             ))}
             {coupons.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-6 py-8 text-center text-gray-500">
+                <td colSpan={5} className="px-6 py-8 text-center text-gray-500">
                   No coupons found. Create one to get started!
                 </td>
               </tr>

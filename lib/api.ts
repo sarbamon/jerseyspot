@@ -865,12 +865,23 @@ export async function getCoupons() {
   return response.json();
 }
 
+export async function getPublicCoupons() {
+  const response = await apiFetch(`${API_URL}/coupons/public`, {
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    return { success: false, coupons: [] };
+  }
+  return response.json();
+}
+
 export async function createCoupon(couponData: {
   code: string;
   discountType: "percentage" | "fixed" | "free_shipping";
   discountValue: number;
   usageLimit?: number;
   isOneTimePerUser?: boolean;
+  showToEveryone?: boolean;
   applyToShipping?: boolean;
   minOrderAmount?: number;
   maxDiscountCap?: number;
@@ -887,6 +898,23 @@ export async function createCoupon(couponData: {
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
     throw new Error(errorData.message || "Failed to create coupon");
+  }
+  return response.json();
+}
+
+export async function toggleCouponVisibility(id: string, showToEveryone: boolean) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
+  const response = await apiFetch(`${API_URL}/coupons/${id}/visibility`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({ showToEveryone }),
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || "Failed to update coupon visibility");
   }
   return response.json();
 }
