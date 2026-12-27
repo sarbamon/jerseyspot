@@ -902,6 +902,37 @@ export async function createCoupon(couponData: {
   return response.json();
 }
 
+export async function updateCoupon(
+  id: string,
+  couponData: {
+    code?: string;
+    discountType?: "percentage" | "fixed" | "free_shipping";
+    discountValue?: number;
+    usageLimit?: number | null;
+    isOneTimePerUser?: boolean;
+    showToEveryone?: boolean;
+    applyToShipping?: boolean;
+    minOrderAmount?: number;
+    maxDiscountCap?: number | null;
+    isActive?: boolean;
+  }
+) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
+  const response = await apiFetch(`${API_URL}/coupons/${id}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify(couponData),
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || "Failed to update coupon");
+  }
+  return response.json();
+}
+
 export async function toggleCouponVisibility(id: string, showToEveryone: boolean) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
   const response = await apiFetch(`${API_URL}/coupons/${id}/visibility`, {

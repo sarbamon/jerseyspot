@@ -1,13 +1,13 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { CheckCircle, Trash2, Plus, Minus, MapPin, Edit2, ChevronDown, ChevronUp, Check } from "lucide-react";
+import { CheckCircle, Trash2, Plus, Minus, MapPin, Edit2, ChevronDown, ChevronUp, Check, Tag, X } from "lucide-react";
 import { useStore } from "@/components/StoreProvider";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import Script from "next/script";
-import { getRazorpayKey, placeOrder, verifyPayment, verifyOrderStatus, validateCoupon, getSiteConfig, checkPincode, getAds, updateUserProfile } from "@/lib/api";
+import { getRazorpayKey, placeOrder, verifyPayment, verifyOrderStatus, validateCoupon, getPublicCoupons, getSiteConfig, checkPincode, getAds, updateUserProfile } from "@/lib/api";
 
 export default function CheckoutPage() {
   const { cart, isInitialized, isAuthenticated, showLoginModal, clearCart, user, updateUser, updateQuantity, removeFromCart } = useStore();
@@ -46,6 +46,8 @@ export default function CheckoutPage() {
   const [couponError, setCouponError] = useState("");
   const [couponSuccess, setCouponSuccess] = useState("");
   const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [publicCoupons, setPublicCoupons] = useState<any[]>([]);
+  const [offerDetailsCoupon, setOfferDetailsCoupon] = useState<any>(null);
   const [shipping, setShipping] = useState({
     firstName: "", lastName: "", email: "", phoneNumber: "", houseOrBuilding: "", roadAreaColony: "", landmark: "", city: "", state: "", postalCode: ""
   });
@@ -66,6 +68,14 @@ export default function CheckoutPage() {
         setDeliveryCharge(data.config.deliveryCharge);
       }
     }).catch(err => console.error("Failed to load delivery charge:", err));
+
+    getPublicCoupons()
+      .then((data) => {
+        if (data?.success && Array.isArray(data.coupons)) {
+          setPublicCoupons(data.coupons);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -207,13 +217,14 @@ export default function CheckoutPage() {
     setShipping(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleApplyCoupon = async () => {
-    if (!couponCode) return;
+  const applyCouponByCode = async (targetCode: string) => {
+    if (!targetCode) return;
+    setCouponCode(targetCode);
     setApplyingCoupon(true);
     setCouponError("");
     setCouponSuccess("");
     try {
-      const data = await validateCoupon(couponCode, subtotal);
+      const data = await validateCoupon(targetCode, subtotal);
       if (data.success) {
         if (data.coupon.minOrderAmount && subtotal < data.coupon.minOrderAmount) {
           setCouponError(`Minimum order amount of ₹${data.coupon.minOrderAmount} required for coupon ${data.coupon.code}`);
@@ -234,11 +245,40 @@ export default function CheckoutPage() {
     }
   };
 
+  const handleApplyCoupon = async () => {
+    await applyCouponByCode(couponCode);
+  };
+
   const handleRemoveCoupon = () => {
     setAppliedCoupon(null);
     setCouponCode("");
     setCouponSuccess("");
     setCouponError("");
+  };
+
+  const getCouponDescription = (c: any) => {
+    let base = "";
+    if (c.discountType === "free_shipping") {
+      base = "Get Free Delivery";
+    } else if (c.discountType === "percentage") {
+      base = `Get ${c.discountValue}% OFF${c.maxDiscountCap ? ` upto ₹${c.maxDiscountCap}` : ""}`;
+    } else {
+      base = `Get Flat ₹${c.discountValue} OFF`;
+    }
+    if (c.minOrderAmount > 0) {
+      base += ` on orders above ₹${c.minOrderAmount}`;
+    }
+    return base;
+  };
+
+  const getCouponEstimatedSavings = (c: any) => {
+    if (c.discountType === "free_shipping") return shippingCost;
+    const baseAmount = c.applyToShipping ? subtotal + shippingCost : subtotal;
+    if (c.discountType === "percentage") {
+      const raw = Math.round((baseAmount * c.discountValue) / 100);
+      return c.maxDiscountCap ? Math.min(raw, c.maxDiscountCap) : raw;
+    }
+    return Math.min(c.discountValue || 0, baseAmount);
   };
 
   const handlePayment = async (e: React.FormEvent) => {
@@ -792,43 +832,101 @@ export default function CheckoutPage() {
                 ))}
               </div>
 
-              {/* COUPON SECTION */}
+              {/* AVAILABLE OFFERS & COUPON SECTION */}
               <div className="mt-6 border-t border-gray-200 pt-6">
-                <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-gray-700">Gift Card or Discount Code</label>
-                <div className="flex gap-2 w-full min-w-0">
+                <div className="mb-3 flex items-center gap-2">
+                  <Tag size={16} className="text-[#f4c84a]" />
+                  <span className="text-sm font-bold tracking-wide text-black">Available offers</span>
+                </div>
+
+                <div className="flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-3 py-1.5 focus-within:border-black">
                   <input
                     type="text"
                     value={couponCode}
                     onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                     disabled={!!appliedCoupon}
-                    placeholder="Enter code"
-                    className="w-full min-w-0 flex-1 rounded-xl border border-gray-300 px-3 py-2.5 sm:px-4 sm:py-3 text-xs sm:text-sm text-black focus:border-black focus:outline-none disabled:bg-gray-100 disabled:text-gray-500"
+                    placeholder="Enter Coupon Code"
+                    className="w-full min-w-0 flex-1 border-0 bg-transparent py-1.5 text-xs sm:text-sm text-black focus:outline-none disabled:opacity-60"
                   />
                   {appliedCoupon ? (
                     <button
                       type="button"
                       onClick={handleRemoveCoupon}
-                      className="shrink-0 rounded-xl bg-gray-200 px-4 py-2.5 sm:px-6 sm:py-3 text-xs sm:text-sm font-bold text-gray-700 transition-colors hover:bg-gray-300"
+                      className="shrink-0 px-2 py-1 text-xs font-bold text-red-500 hover:opacity-80"
                     >
-                      REMOVE
+                      Remove
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={handleApplyCoupon}
                       disabled={applyingCoupon || !couponCode}
-                      className="shrink-0 rounded-xl bg-black px-4 py-2.5 sm:px-6 sm:py-3 text-xs sm:text-sm font-bold text-[#f4c84a] shadow-sm transition-colors hover:bg-gray-900 disabled:opacity-50"
+                      className="shrink-0 px-2 py-1 text-xs sm:text-sm font-bold text-[#f4c84a] transition hover:opacity-80 disabled:opacity-40"
                     >
-                      {applyingCoupon ? "..." : "APPLY"}
+                      {applyingCoupon ? "..." : "Apply"}
                     </button>
                   )}
                 </div>
+
                 {couponError && <p className="mt-2 text-xs font-bold text-red-500">{couponError}</p>}
                 {couponSuccess && <p className="mt-2 text-xs font-bold text-green-600">{couponSuccess}</p>}
                 {appliedCoupon && appliedCoupon.minOrderAmount > 0 && subtotal < appliedCoupon.minOrderAmount && (
                   <p className="mt-2 text-xs font-semibold text-amber-600">
                     * Subtotal must be at least ₹{appliedCoupon.minOrderAmount} for this coupon.
                   </p>
+                )}
+
+                {!appliedCoupon && publicCoupons.length > 0 && (
+                  <div className="mt-4 divide-y divide-gray-200">
+                    {publicCoupons.map((c) => {
+                      const minNeeded = c.minOrderAmount > 0 ? Math.max(0, c.minOrderAmount - subtotal) : 0;
+                      const isEligible = minNeeded === 0;
+                      const savings = getCouponEstimatedSavings(c);
+                      return (
+                        <div key={c._id} className="py-3 first:pt-1 last:pb-0">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Tag size={14} className="shrink-0 text-gray-500" />
+                                <span className="font-mono text-xs sm:text-sm font-bold tracking-wide text-black">
+                                  {c.code}
+                                </span>
+                                {isEligible && savings > 0 && (
+                                  <span className="text-xs font-bold text-green-500">
+                                    Save ₹{savings.toLocaleString("en-IN")}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1 text-xs text-gray-600">
+                                {getCouponDescription(c)}
+                              </p>
+                              {!isEligible && (
+                                <p className="mt-1 text-xs font-medium text-red-400">
+                                  Add item(s) worth ₹{minNeeded.toLocaleString("en-IN")} more to avail this offer
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setOfferDetailsCoupon(c)}
+                                className="mt-1.5 text-xs font-bold text-[#f4c84a] hover:underline"
+                              >
+                                Details
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={!isEligible || applyingCoupon}
+                              onClick={() => applyCouponByCode(c.code)}
+                              className="shrink-0 text-xs sm:text-sm font-bold text-[#f4c84a] transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              Apply
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
@@ -888,6 +986,87 @@ export default function CheckoutPage() {
 
         </div>
       </div>
+
+      {/* OFFER DETAILS MODAL */}
+      {offerDetailsCoupon && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={() => setOfferDetailsCoupon(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-gray-200 pb-3">
+              <h3 className="text-lg font-bold text-black">Offer Details</h3>
+              <button
+                type="button"
+                onClick={() => setOfferDetailsCoupon(null)}
+                className="rounded-lg p-1 text-gray-500 hover:opacity-75"
+                aria-label="Close offer details"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
+              <div className="flex items-start gap-2.5">
+                <Tag size={16} className="mt-0.5 shrink-0 text-[#f4c84a]" />
+                <div>
+                  <p className="text-sm font-bold text-black">
+                    {getCouponDescription(offerDetailsCoupon)}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Use code - <span className="font-mono font-bold text-black">{offerDetailsCoupon.code}</span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5">
+              <h4 className="text-sm font-bold text-black">Offer Eligibility</h4>
+              <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-xs text-gray-600">
+                {offerDetailsCoupon.maxDiscountCap && (
+                  <li>Maximum discount is ₹{offerDetailsCoupon.maxDiscountCap.toLocaleString("en-IN")}.</li>
+                )}
+                {offerDetailsCoupon.minOrderAmount > 0 && (
+                  <li>Order amount should be greater than or equal to ₹{offerDetailsCoupon.minOrderAmount.toLocaleString("en-IN")}.</li>
+                )}
+                {offerDetailsCoupon.isOneTimePerUser && (
+                  <li>Valid once per customer.</li>
+                )}
+                {offerDetailsCoupon.applyToShipping && offerDetailsCoupon.discountType !== "free_shipping" && (
+                  <li>Also applies toward shipping charges.</li>
+                )}
+                <li>Applicable at checkout.</li>
+              </ul>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setOfferDetailsCoupon(null)}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-bold text-gray-700 hover:opacity-80"
+              >
+                Close
+              </button>
+              {!(offerDetailsCoupon.minOrderAmount > 0 && subtotal < offerDetailsCoupon.minOrderAmount) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = offerDetailsCoupon.code;
+                    setOfferDetailsCoupon(null);
+                    applyCouponByCode(code);
+                  }}
+                  className="rounded-lg bg-[#f4c84a] px-5 py-2 text-xs font-bold text-black hover:opacity-90"
+                >
+                  Apply Code
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </main>
     </>
   );

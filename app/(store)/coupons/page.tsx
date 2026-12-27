@@ -1,13 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useStore } from "@/components/StoreProvider";
 import { getPublicCoupons } from "@/lib/api";
 import Link from "next/link";
 import { Ticket, Copy, Check } from "lucide-react";
 
 export default function CouponsPage() {
-  const { isAuthenticated, isInitialized, showLoginModal } = useStore();
   const [coupons, setCoupons] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
@@ -28,18 +26,6 @@ export default function CouponsPage() {
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2000);
   };
-
-  if (isInitialized && !isAuthenticated) {
-    return (
-      <main className="flex min-h-[70vh] flex-col items-center justify-center bg-gray-50 px-5 text-black">
-        <h1 className="mb-4 font-serif text-3xl font-bold">My Coupons</h1>
-        <p className="text-gray-500 mb-6">Please log in to view your coupons.</p>
-        <button onClick={showLoginModal} className="bg-black px-8 py-3 text-sm font-bold uppercase tracking-wider text-[#f4c84a] transition hover:bg-gray-900">
-          LOGIN
-        </button>
-      </main>
-    );
-  }
 
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-12 text-black sm:px-6 lg:px-8">

@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getCoupons, createCoupon, deleteCoupon, toggleCouponVisibility } from "@/lib/api";
-import { Trash2, Plus, Tag, X } from "lucide-react";
+import { getCoupons, createCoupon, updateCoupon, deleteCoupon, toggleCouponVisibility } from "@/lib/api";
+import { Trash2, Plus, Tag, X, Pencil } from "lucide-react";
 
 export default function AdminCouponsPage() {
   const [coupons, setCoupons] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const [editingCouponId, setEditingCouponId] = useState<string | null>(null);
 
   // Form State
   const [code, setCode] = useState("");
@@ -38,41 +39,73 @@ export default function AdminCouponsPage() {
     }
   };
 
+  const resetForm = () => {
+    setIsCreating(false);
+    setEditingCouponId(null);
+    setCode("");
+    setDiscountValue("");
+    setMinOrderAmount("");
+    setMaxDiscountCap("");
+    setUsageLimit("");
+    setIsOneTimePerUser(false);
+    setShowToEveryone(false);
+    setApplyToShipping(false);
+    setDiscountType("percentage");
+  };
+
+  const handleStartEdit = (coupon: any) => {
+    setEditingCouponId(coupon._id);
+    setIsCreating(true);
+    setCode(coupon.code || "");
+    setDiscountType(coupon.discountType || "percentage");
+    setDiscountValue(coupon.discountValue !== undefined ? String(coupon.discountValue) : "");
+    setMinOrderAmount(coupon.minOrderAmount ? String(coupon.minOrderAmount) : "");
+    setMaxDiscountCap(coupon.maxDiscountCap ? String(coupon.maxDiscountCap) : "");
+    setUsageLimit(coupon.usageLimit ? String(coupon.usageLimit) : "");
+    setIsOneTimePerUser(Boolean(coupon.isOneTimePerUser));
+    setShowToEveryone(Boolean(coupon.showToEveryone));
+    setApplyToShipping(Boolean(coupon.applyToShipping));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!code) return;
     if (discountType !== "free_shipping" && !discountValue) return;
 
     try {
-      const data = await createCoupon({
+      const payload = {
         code,
         discountType,
         discountValue: discountType === "free_shipping" ? 0 : Number(discountValue),
-        usageLimit: usageLimit ? Number(usageLimit) : undefined,
+        usageLimit: usageLimit ? Number(usageLimit) : null,
         isOneTimePerUser,
         showToEveryone,
         applyToShipping: discountType === "free_shipping" ? true : applyToShipping,
         minOrderAmount: minOrderAmount ? Number(minOrderAmount) : 0,
-        maxDiscountCap: maxDiscountCap ? Number(maxDiscountCap) : undefined,
-      });
+        maxDiscountCap: maxDiscountCap ? Number(maxDiscountCap) : null,
+      };
+
+      const data = editingCouponId
+        ? await updateCoupon(editingCouponId, payload)
+        : await createCoupon({
+            ...payload,
+            usageLimit: payload.usageLimit ?? undefined,
+            maxDiscountCap: payload.maxDiscountCap ?? undefined,
+          });
 
       if (data.success) {
-        setCoupons([data.coupon, ...coupons]);
-        setIsCreating(false);
-        setCode("");
-        setDiscountValue("");
-        setMinOrderAmount("");
-        setMaxDiscountCap("");
-        setUsageLimit("");
-        setIsOneTimePerUser(false);
-        setShowToEveryone(false);
-        setApplyToShipping(false);
-        setDiscountType("percentage");
+        if (editingCouponId) {
+          setCoupons(coupons.map((c) => (c._id === editingCouponId ? data.coupon : c)));
+        } else {
+          setCoupons([data.coupon, ...coupons]);
+        }
+        resetForm();
       } else {
         alert(data.message);
       }
     } catch (err: any) {
-      alert(err.message || "Failed to create coupon");
+      alert(err.message || (editingCouponId ? "Failed to update coupon" : "Failed to create coupon"));
     }
   };
 
@@ -106,7 +139,7 @@ export default function AdminCouponsPage() {
       <div className="mb-8 flex items-center justify-between">
         <h1 className="font-serif text-3xl font-bold tracking-wide">Coupons</h1>
         <button
-          onClick={() => setIsCreating(!isCreating)}
+          onClick={() => (isCreating ? resetForm() : setIsCreating(true))}
           className="flex items-center gap-2 bg-black px-4 py-2 text-sm font-bold text-[#f4c84a] transition hover:bg-gray-800"
         >
           {isCreating ? <X size={16} /> : <Plus size={16} />}
@@ -116,7 +149,9 @@ export default function AdminCouponsPage() {
 
       {isCreating && (
         <div className="mb-8 border border-gray-200 bg-white p-6 shadow-sm">
-          <h2 className="mb-4 font-bold uppercase tracking-wide">Create New Coupon</h2>
+          <h2 className="mb-4 font-bold uppercase tracking-wide">
+            {editingCouponId ? "Edit Coupon" : "Create New Coupon"}
+          </h2>
           <form onSubmit={handleCreate} className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-bold text-gray-600">CODE *</label>
@@ -229,7 +264,7 @@ export default function AdminCouponsPage() {
                 type="submit"
                 className="bg-black px-6 py-2 text-sm font-bold text-[#f4c84a] transition hover:bg-gray-800"
               >
-                SAVE COUPON
+                {editingCouponId ? "UPDATE COUPON" : "SAVE COUPON"}
               </button>
             </div>
           </form>
@@ -300,13 +335,22 @@ export default function AdminCouponsPage() {
                   />
                 </td>
                 <td className="px-6 py-4 text-right">
-                  <button
-                    onClick={() => handleDelete(coupon._id)}
-                    className="text-red-500 hover:text-red-700"
-                    title="Delete"
-                  >
-                    <Trash2 size={18} />
-                  </button>
+                  <div className="inline-flex items-center gap-3">
+                    <button
+                      onClick={() => handleStartEdit(coupon)}
+                      className="text-gray-600 hover:text-black"
+                      title="Edit"
+                    >
+                      <Pencil size={17} />
+                    </button>
+                    <button
+                      onClick={() => handleDelete(coupon._id)}
+                      className="text-red-500 hover:text-red-700"
+                      title="Delete"
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
