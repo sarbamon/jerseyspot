@@ -304,7 +304,7 @@ export default function CheckoutPage() {
         product: item._id
       }));
 
-      const { order, razorpayOrder } = await placeOrder({
+      const { order, razorpayOrder, freeOrder } = await placeOrder({
         orderItems,
         shippingAddress: shipping,
         itemsPrice: subtotal,
@@ -313,6 +313,13 @@ export default function CheckoutPage() {
         couponCode: appliedCoupon ? appliedCoupon.code : undefined,
         totalPrice: total
       });
+
+      // Handle ₹0 orders (100% covered by coupon) without opening Razorpay
+      if (freeOrder || !razorpayOrder) {
+        clearCart();
+        setSuccess(true);
+        return;
+      }
 
       // 3. Initialize Razorpay Checkout
       const options = {
@@ -363,9 +370,17 @@ export default function CheckoutPage() {
             
             setSuccess(true);
             clearCart();
-          } catch (error) {
-            console.error(error);
-            alert("Payment verification failed. Please contact support if amount was deducted.");
+          } catch (error: any) {
+            console.error("Verify payment error:", error);
+            try {
+              const fallbackRes = await verifyOrderStatus(order._id);
+              if (fallbackRes?.isPaid || fallbackRes?.order?.isPaid) {
+                setSuccess(true);
+                clearCart();
+                return;
+              }
+            } catch {}
+            alert(error?.message || "Payment verification failed. Please contact support if amount was deducted.");
           }
         },
         prefill: {
