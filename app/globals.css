@@ -110,6 +110,10 @@ a {
   border-color: #333333 !important;
 }
 
+.store-dark .mix-blend-multiply {
+  mix-blend-mode: normal !important;
+}
+
 /* Keep badge contrast readable */
 .store-dark .bg-red-50,
 .store-dark .bg-red-100 {
