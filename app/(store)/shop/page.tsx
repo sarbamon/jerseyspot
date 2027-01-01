@@ -40,16 +40,6 @@ export default async function ShopPage({
     console.error("Failed to load shop categories:", err);
   }
 
-  // Fallback if none
-  if (siteCategories.length === 0) {
-    siteCategories = [
-      { label: "Player Version", value: "player-version" },
-      { label: "Fan Version", value: "fan-version" },
-      { label: "Sets", value: "sets" },
-      { label: "Retro", value: "retro" },
-      { label: "Recommended", value: "recommended" },
-    ];
-  }
   const categories = siteCategories;
 
   let queryStr = "?limit=75&";

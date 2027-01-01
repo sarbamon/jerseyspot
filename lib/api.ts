@@ -414,12 +414,41 @@ export async function verifyOrderStatus(orderId: string) {
   return response.json();
 }
 
-// ----------------------------------------------------
-// NEW ADDITIONS
-// ----------------------------------------------------
+export async function syncRazorpayOrders() {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
+  const response = await apiFetch(`${API_URL}/orders/sync-razorpay-orders`, {
+    method: "POST",
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || "Failed to sync Razorpay orders");
+  }
+
+  return response.json();
+}
+
+export async function markOrderPaid(orderId: string) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('jerseyspot-admin-token') : null;
+  const response = await apiFetch(`${API_URL}/orders/${orderId}/mark-paid`, {
+    method: "PUT",
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || "Failed to mark order as paid");
+  }
+
+  return response.json();
+}
 
 export async function getOrders(noCache = false) {
-  // Use either admin token or normal token
   let token = null;
   if (typeof window !== 'undefined') {
     token = localStorage.getItem("jerseyspot-admin-token") || localStorage.getItem("jerseyspot-token");

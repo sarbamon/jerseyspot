@@ -12,16 +12,9 @@ interface HeroProps {
   subtitle?: string;
 }
 
-const defaultSlides = [
-  "/images/hero1.jpg",
-  "/images/hero.jpg",
-  "/images/banners/customized.jpg",
-  "/images/banners/promo.jpg",
-];
-
 export default function Hero({ image, images, title }: HeroProps) {
   // Filter provided images from settings
-  const customSlides = (
+  const slideImages = (
     images && images.length > 0
       ? images
       : image
@@ -29,8 +22,9 @@ export default function Hero({ image, images, title }: HeroProps) {
       : []
   ).filter((src) => typeof src === "string" && src.trim() !== "");
 
-  // Use custom settings images if available; fallback to default slides if settings are empty
-  const slideImages = customSlides.length > 0 ? customSlides : defaultSlides;
+  if (slideImages.length === 0) {
+    return null;
+  }
 
   const [currentIndex, setCurrentIndex] = useState(0);
 

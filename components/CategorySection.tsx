@@ -1,38 +1,10 @@
 import Image from "next/image";
-import { getSiteConfig, getProducts } from "@/lib/api";
-
-const defaultCategories = [
-  {
-    name: "Player Version",
-    href: "/shop?category=player-version",
-    image: "/images/categories/player-version.jpg"
-  },
-  {
-    name: "Fan Version",
-    href: "/shop?category=fan-version",
-    image: "/images/categories/fan-version.jpg"
-  },
-  {
-    name: "Sets",
-    href: "/shop?category=sets",
-    image: "/images/categories/sets.jpg"
-  },
-  {
-    name: "Retro",
-    href: "/shop?category=retro",
-    image: "/images/categories/retro.jpg"
-  },
-  {
-    name: "Recommended",
-    href: "/shop?category=recommended",
-    image: "/images/hero.jpg"
-  }
-];
+import { getSiteConfig } from "@/lib/api";
 
 export default async function CategorySection() {
-  let categories = defaultCategories;
+  let categories: { name: string; href: string; image: string }[] = [];
   try {
-    const configData = await getSiteConfig(true);
+    const configData = await getSiteConfig();
     if (configData.config && configData.config.categories && configData.config.categories.length > 0) {
       categories = configData.config.categories;
     }

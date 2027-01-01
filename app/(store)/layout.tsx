@@ -23,17 +23,6 @@ export default async function StoreLayout({
     }
   }
 
-  // Fallback to defaults if no categories are configured
-  if (categories.length === 0) {
-    categories = [
-      { name: "Player Version", href: "/shop?category=player-version" },
-      { name: "Fan Version", href: "/shop?category=fan-version" },
-      { name: "Sets", href: "/shop?category=sets" },
-      { name: "Retro", href: "/shop?category=retro" },
-      { name: "Recommended", href: "/shop?category=recommended" },
-    ];
-  }
-
   return (
     <div className="store-dark flex min-h-screen flex-col bg-[#0a0a0a] text-white w-full max-w-full overflow-x-hidden">
       <SnowEffect />

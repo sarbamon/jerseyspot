@@ -89,9 +89,17 @@ export default function AdminProductTable({
   const [stockFilter, setStockFilter] = useState<string>("all"); // all, in-stock, out-of-stock
   const [searchFilter, setSearchFilter] = useState<string>("");
 
-  // Extract unique categories from products list
-  const uniqueCategories = Array.from(
-    new Set(localProducts.map((p) => p.category).filter(Boolean))
+  // Extract unique categories from products list (case-insensitive deduplication)
+  const uniqueCategories: string[] = Array.from(
+    localProducts
+      .reduce((map: Map<string, string>, p: any) => {
+        const raw = String(p.category || "").trim();
+        if (raw && !map.has(raw.toLowerCase())) {
+          map.set(raw.toLowerCase(), raw);
+        }
+        return map;
+      }, new Map<string, string>())
+      .values()
   );
 
   // Filter & Sort Logic
@@ -558,23 +566,11 @@ export default function AdminProductTable({
                 className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-xs font-bold uppercase tracking-wider text-gray-700 focus:border-black focus:outline-none"
               >
                 <option value="all">ALL CATEGORIES</option>
-                <option value="player-version">PLAYER VERSION</option>
-                <option value="fan-version">FAN VERSION</option>
-                <option value="sets">SETS / KIT</option>
-                <option value="retro">RETRO</option>
-                <option value="clearance">CLEARANCE</option>
-                {uniqueCategories
-                  .filter(
-                    (c) =>
-                      !["player-version", "fan-version", "sets", "retro", "clearance"].includes(
-                        c.toLowerCase()
-                      )
-                  )
-                  .map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat.toUpperCase().replace("-", " ")}
-                    </option>
-                  ))}
+                {uniqueCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat.toUpperCase().replace(/-/g, " ")}
+                  </option>
+                ))}
               </select>
             </div>
 

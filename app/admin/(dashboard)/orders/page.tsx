@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { getOrders, updateDeliveryStatus, deleteOrder, getSiteConfig, getOrderTracking, bookShipment, cancelOrder, fetchICarryPickupAddresses, updateOrderTracking, deleteOrderTracking, syncICarryStatuses, syncSingleICarryStatus } from "@/lib/api";
+import { getOrders, updateDeliveryStatus, deleteOrder, getSiteConfig, getOrderTracking, bookShipment, cancelOrder, fetchICarryPickupAddresses, updateOrderTracking, deleteOrderTracking, syncICarryStatuses, syncSingleICarryStatus, syncRazorpayOrders, markOrderPaid } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/utils";
 import { Trash2, Search, CheckSquare, Eye, X, ExternalLink, RefreshCw, MapPin } from "lucide-react";
 
@@ -19,6 +19,8 @@ export default function AdminOrdersPage() {
   const [trackingData, setTrackingData] = useState<any>(null);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [syncingStatuses, setSyncingStatuses] = useState(false);
+  const [syncingRazorpay, setSyncingRazorpay] = useState(false);
+  const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
   const [syncingSingleId, setSyncingSingleId] = useState<string | null>(null);
 
   // View Products Modal State
@@ -292,6 +294,35 @@ export default function AdminOrdersPage() {
     }
   };
 
+  const handleMarkAsPaid = async (order: any) => {
+    const label = order.customOrderId || order._id;
+    if (!confirm(`Mark order ${label} (₹${order.totalPrice}) as PAID and move it to Active Orders?`)) {
+      return;
+    }
+    setMarkingPaidId(order._id);
+    try {
+      await markOrderPaid(order._id);
+      await fetchOrders();
+    } catch (err: any) {
+      alert(err.message || "Failed to mark order as paid");
+    } finally {
+      setMarkingPaidId(null);
+    }
+  };
+
+  const handleSyncRazorpay = async () => {
+    setSyncingRazorpay(true);
+    try {
+      await syncRazorpayOrders();
+      await fetchOrders();
+      alert("Razorpay payments synced! Any captured payments have been moved to Active Orders.");
+    } catch (err: any) {
+      alert(err.message || "Failed to sync Razorpay payments");
+    } finally {
+      setSyncingRazorpay(false);
+    }
+  };
+
   const fetchOrders = async () => {
     try {
       const data = await getOrders(true);
@@ -307,7 +338,6 @@ export default function AdminOrdersPage() {
 
   const handleStatusChange = async (orderId: string, newStatus: string) => {
     try {
-      let otp = undefined;
       let cancelReason = undefined;
 
       if (newStatus === "Cancelled") {
@@ -316,7 +346,7 @@ export default function AdminOrdersPage() {
         cancelReason = inputReason;
       }
 
-      await updateDeliveryStatus(orderId, newStatus, otp, cancelReason);
+      await updateDeliveryStatus(orderId, newStatus, undefined, cancelReason);
       setOrders((prevOrders: any) => 
         prevOrders.map((o: any) => {
           if (o._id === orderId) {
@@ -574,10 +604,6 @@ export default function AdminOrdersPage() {
 
   const handleBulkStatus = async () => {
     if (selectedOrders.length === 0 || !bulkStatus) return;
-    if (bulkStatus === "Delivered") {
-      alert("Cannot bulk update to 'Delivered' because each order requires a unique Delivery OTP. Please update them individually.");
-      return;
-    }
     if (!window.confirm(`Change status to ${bulkStatus} for ${selectedOrders.length} orders?`)) return;
 
     setLoading(true);
@@ -638,6 +664,15 @@ export default function AdminOrdersPage() {
         <h1 className="font-serif text-3xl font-bold tracking-wide text-black">
           Orders
         </h1>
+        <button
+          type="button"
+          onClick={handleSyncRazorpay}
+          disabled={syncingRazorpay}
+          className="inline-flex items-center gap-2 rounded border border-black bg-black px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#f4c84a] transition hover:bg-gray-800 disabled:opacity-50"
+        >
+          <RefreshCw size={14} className={syncingRazorpay ? "animate-spin" : ""} />
+          {syncingRazorpay ? "Syncing Razorpay..." : "Sync Razorpay Payments"}
+        </button>
       </div>
 
       {/* Controls row */}
@@ -877,9 +912,19 @@ export default function AdminOrdersPage() {
                             Paid
                           </span>
                         ) : (
-                          <span className="rounded-full bg-red-100 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-red-800">
-                            Failed
-                          </span>
+                          <div className="flex flex-col items-start gap-1.5">
+                            <span className="rounded-full bg-red-100 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-red-800">
+                              Failed
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleMarkAsPaid(order)}
+                              disabled={markingPaidId === order._id}
+                              className="rounded border border-green-600 bg-green-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-green-700 transition hover:bg-green-600 hover:text-white disabled:opacity-50"
+                            >
+                              {markingPaidId === order._id ? "Saving..." : "Mark as Paid"}
+                            </button>
+                          </div>
                         )}
                       </td>
                       <td className="px-6 py-4">
